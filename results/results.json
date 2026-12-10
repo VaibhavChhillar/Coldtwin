@@ -1,0 +1,28 @@
+{
+  "num_runs": 200,
+  "base_seed": 5000,
+  "baseline": {
+    "total_spoilage_events": 71,
+    "mean_spoilage_events": 0.355,
+    "total_delivered_doses": 184620,
+    "mean_delay_min": 155.07,
+    "co2_per_delivered_dose": 0.07904,
+    "total_preserved_doses": 184620,
+    "total_spoiled_doses": 14500
+  },
+  "twin": {
+    "total_spoilage_events": 2,
+    "mean_spoilage_events": 0.01,
+    "total_delivered_doses": 182560,
+    "mean_delay_min": 49.18,
+    "co2_per_delivered_dose": 0.08033,
+    "total_preserved_doses": 198760,
+    "total_spoiled_doses": 360
+  },
+  "spoilage_reduction_pct": 97.18,
+  "doses_preserved_gain": 14140,
+  "prediction_mae_min": 14.564,
+  "naive_baseline_mae_min": 17.607,
+  "held_out_runs": 30,
+  "simulated_disclaimer": "All metrics are generated from simulated sensor and scenario runs."
+}

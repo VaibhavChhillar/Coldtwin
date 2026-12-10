@@ -1,0 +1,52 @@
+# Below Eight (ColdTwin) — Simulation & Twin Parameters
+# ==============================================================================
+# IMPORTANT: All numerical parameters below are ASSUMPTIONS / PLACEHOLDERS for
+# this competition prototype. They must be calibrated against published WHO PQS
+# vaccine carrier / cold box specifications and cited Indian transport emission
+# factors before any operational deployment. See docs/ASSUMPTIONS.md.
+# ==============================================================================
+
+simulation:
+  seed: 42
+  dt_minutes: 1.0                # ASSUMPTION: discrete thermal update step (1 min)
+  max_sim_minutes: 480.0         # ASSUMPTION: 8-hour last-mile delivery shift
+  ambient_base_c: 29.0           # ASSUMPTION: daytime hill-valley baseline ambient temp (C)
+  ambient_diurnal_amp_c: 4.0     # ASSUMPTION: diurnal swing amplitude around base (C)
+  transfer_overhead_min: 15.0    # ASSUMPTION: cold-box handling/transfer time at a hub (min)
+  backup_speed_kmh: 35.0         # ASSUMPTION: dedicated backup vehicle average hill speed (km/h)
+
+thermal:
+  safe_min_c: 2.0                # WHO 2-8 C cold-chain lower bound
+  safe_max_c: 8.0                # WHO 2-8 C cold-chain upper bound (excursion > 8.0 C)
+  coolant_hold_temp_c: 4.0       # ASSUMPTION: effective phase-change/ice-pack hold plateau (C)
+  initial_box_temp_c: 4.0        # ASSUMPTION: packed cold-box initial temperature (C)
+  # Heat leak into box per minute: dQ = heat_leak_coeff * max(0, ambient - internal) / insulation_factor
+  heat_leak_coeff: 0.012         # ASSUMPTION: lumped heat-transfer coefficient (~300 min hold at 29C)
+  # While coolant_remaining > 0, coolant absorbs incoming heat leak at this conversion rate,
+  # keeping internal_temp pulled toward coolant_hold_temp_c.
+  coolant_absorption_rate: 1.0   # ASSUMPTION: coolant capacity consumed per unit heat leak
+  coolant_pull_rate: 0.25        # ASSUMPTION: rate (1/min) internal_temp relaxes toward coolant_hold_temp_c while coolant lasts
+  # Once coolant_remaining == 0, internal_temp approaches ambient with rate:
+  # post_coolant_rate = post_coolant_base_rate / insulation_factor
+  post_coolant_base_rate: 0.025  # ASSUMPTION: inverse time constant (1/min) after coolant exhaustion
+  lid_open_heat_pulse_c: 1.2     # ASSUMPTION: instantaneous temp bump per lid-open event (C)
+  lid_open_coolant_loss: 2.5     # ASSUMPTION: extra coolant capacity lost per lid-open event
+  default_insulation_factor: 1.5 # ASSUMPTION: dimensionless insulation multiplier (higher = better)
+  default_coolant_capacity: 60.0 # ASSUMPTION: dimensionless ice-pack thermal buffer units
+
+co2:
+  # PLACEHOLDER EMISSION FACTORS — NEED CITED SOURCE (e.g. India GHG Program / MoEFCC / DEFRA)
+  diesel_van_kg_per_km: 0.24     # PLACEHOLDER ASSUMPTION: light refrigerated/insulated van (kg CO2 / km)
+  hub_cold_store_kg_per_hour: 0.65 # PLACEHOLDER ASSUMPTION: hub cold-room grid allocation (kg CO2 / hour)
+  backup_dispatch_penalty_kg: 3.5  # PLACEHOLDER ASSUMPTION: cold-start / repositioning overhead (kg CO2)
+
+prediction:
+  max_horizon_minutes: 240.0     # Cap predicted time-to-excursion at 240 min if safe beyond horizon
+  excursion_warning_minutes: 45.0 # Threshold for amber status on hold-time gauge
+  excursion_critical_minutes: 20.0 # Threshold for red status on hold-time gauge
+
+optimiser:
+  # Weighted score = w_doses_saved * doses_saved - w_delay_min * delay_added_min - w_co2_kg * co2_change_kg
+  w_doses_saved: 1.0             # ASSUMPTION: primary objective weight per vaccine dose saved
+  w_delay_min: 1.5               # ASSUMPTION: penalty weight per minute of added delivery delay
+  w_co2_kg: 2.0                  # ASSUMPTION: penalty weight per kg CO2 increase

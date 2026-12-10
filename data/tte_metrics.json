@@ -1,0 +1,20 @@
+{
+  "train_runs": 120,
+  "held_out_runs": 30,
+  "train_rows": 8750,
+  "held_out_rows": 2121,
+  "model_mae_min": 14.564,
+  "naive_baseline_mae_min": 17.607,
+  "mae_improvement_min": 3.043,
+  "features": [
+    "ambient_temp_c",
+    "elapsed_min",
+    "expected_delay_min",
+    "coolant_remaining",
+    "box_temp_c",
+    "lid_open_count",
+    "road_quality_ahead",
+    "load_doses"
+  ],
+  "model_type": "HistGradientBoostingRegressor"
+}
