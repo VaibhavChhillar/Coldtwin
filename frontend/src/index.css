@@ -365,6 +365,10 @@ button:disabled {
   background: #e2e8f0;
 }
 
+.leaflet-tile-pane {
+  filter: saturate(0.6) brightness(1.03) contrast(0.95);
+}
+
 .map-legend {
   display: flex;
   flex-wrap: wrap;

@@ -26,22 +26,23 @@ const NODE_SHORT = {
   PHC_05: "PHC-5",
 };
 
-// Slight deterministic micro-offsets prevent overlapping badges when vehicles start together at Depot.
-const VEHICLE_OFFSETS = [
-  [-0.008, -0.012],
-  [0.008, 0.012],
-  [-0.009, 0.012],
-  [0.009, -0.012],
-  [0.0, 0.015],
+// Spread offsets (~35-55px at zoom 10) so chips never overlap at Depot or in convoy.
+const CONVOY_OFFSETS = [
+  [-0.026, -0.055],
+  [0.026, -0.055],
+  [-0.028, 0.055],
+  [0.0, 0.068],
+  [0.028, 0.055],
 ];
 
 function createVehicleIcon(vehId, tempC, gauge, selected) {
   const chipClass = `vehicle-chip chip-${gauge} ${selected ? "chip-selected" : ""}`;
+  const shortVeh = vehId.replace("VEH_0", "V").replace("VEH_", "V");
   return L.divIcon({
     className: "tower-node-badge",
-    html: `<div class="${chipClass}">${vehId.replace("VEH_", "V")} · ${tempC.toFixed(1)}°</div>`,
-    iconSize: [74, 22],
-    iconAnchor: [37, 11],
+    html: `<div class="${chipClass}">${shortVeh} ${tempC.toFixed(1)}°</div>`,
+    iconSize: [58, 19],
+    iconAnchor: [29, 9],
   });
 }
 
@@ -116,8 +117,8 @@ export default function DistrictMap({
 
       <MapContainer center={[30.31, 78.84]} zoom={10} scrollWheelZoom={false}>
         <TileLayer
-          attribution="&copy; OpenStreetMap &copy; CARTO"
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+          attribution="Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ"
+          url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"
         />
 
         {roadPairs.map((r) => {
@@ -202,10 +203,15 @@ export default function DistrictMap({
           if (!cons) return null;
           const gauge = cons.gauge_status || "green";
           const isSelected = cons.id === selectedConsId;
-          const [dLat, dLng] =
-            v.progress_on_leg_km < 0.5 && v.route_index === 0
-              ? VEHICLE_OFFSETS[idx % VEHICLE_OFFSETS.length]
-              : [0, 0];
+          const hasNeighbor = (state.vehicles || []).some(
+            (other, j) =>
+              j !== idx &&
+              Math.abs(other.lat - v.lat) < 0.025 &&
+              Math.abs(other.lng - v.lng) < 0.045
+          );
+          const [dLat, dLng] = hasNeighbor
+            ? CONVOY_OFFSETS[idx % CONVOY_OFFSETS.length]
+            : [0, 0];
 
           return (
             <Marker
