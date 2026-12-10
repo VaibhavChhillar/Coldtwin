@@ -1,7 +1,9 @@
-import React from "react";
+import React, { useMemo } from "react";
+import L from "leaflet";
 import {
   CircleMarker,
   MapContainer,
+  Marker,
   Polyline,
   TileLayer,
   Tooltip,
@@ -13,50 +15,112 @@ const NODE_COLORS = {
   health_centre: "#0f766e",
 };
 
-const GAUGE_COLORS = {
-  green: "#16a34a",
-  amber: "#d97706",
-  red: "#dc2626",
+const NODE_SHORT = {
+  DEPOT_01: "DEPOT",
+  HUB_01: "HUB-1",
+  HUB_02: "HUB-2",
+  PHC_01: "PHC-1",
+  PHC_02: "PHC-2",
+  PHC_03: "PHC-3",
+  PHC_04: "PHC-4",
+  PHC_05: "PHC-5",
 };
 
-export default function DistrictMap({ state }) {
-  const nodesById = {};
-  for (const n of state.nodes || []) {
-    nodesById[n.id] = n;
-  }
+// Slight deterministic micro-offsets prevent overlapping badges when vehicles start together at Depot.
+const VEHICLE_OFFSETS = [
+  [-0.008, -0.012],
+  [0.008, 0.012],
+  [-0.009, 0.012],
+  [0.009, -0.012],
+  [0.0, 0.015],
+];
 
-  const consByVehicle = {};
-  for (const c of state.consignments || []) {
-    consByVehicle[c.vehicle_id] = c;
-  }
+function createVehicleIcon(vehId, tempC, gauge, selected) {
+  const chipClass = `vehicle-chip chip-${gauge} ${selected ? "chip-selected" : ""}`;
+  return L.divIcon({
+    className: "tower-node-badge",
+    html: `<div class="${chipClass}">${vehId.replace("VEH_", "V")} · ${tempC.toFixed(1)}°</div>`,
+    iconSize: [74, 22],
+    iconAnchor: [37, 11],
+  });
+}
 
-  // Deduplicate undirected visual road lines while highlighting disrupted directions.
-  const roadPairs = new Map();
-  for (const r of state.routes || []) {
-    const key = [r.from_node, r.to_node].sort().join("--");
-    const prev = roadPairs.get(key);
-    const disrupted = r.blocked || r.delay_multiplier > 1.1;
-    if (!prev || disrupted) {
-      roadPairs.set(key, r);
+function createFacilityLabelIcon(label, outage) {
+  return L.divIcon({
+    className: "tower-node-badge",
+    html: `<div class="facility-chip ${outage ? "outage" : ""}">${label}${outage ? " !PWR" : ""}</div>`,
+    iconSize: [64, 18],
+    iconAnchor: [32, -8],
+  });
+}
+
+export default function DistrictMap({
+  state,
+  selectedConsId,
+  onSelectConsignment,
+}) {
+  const nodesById = useMemo(() => {
+    const map = {};
+    for (const n of state.nodes || []) map[n.id] = n;
+    return map;
+  }, [state.nodes]);
+
+  const consByVehicle = useMemo(() => {
+    const map = {};
+    for (const c of state.consignments || []) map[c.vehicle_id] = c;
+    return map;
+  }, [state.consignments]);
+
+  const selectedCons = useMemo(
+    () => (state.consignments || []).find((c) => c.id === selectedConsId) || null,
+    [state.consignments, selectedConsId]
+  );
+
+  const selectedVehicle = useMemo(
+    () =>
+      selectedCons
+        ? (state.vehicles || []).find((v) => v.id === selectedCons.vehicle_id) || null
+        : null,
+    [state.vehicles, selectedCons]
+  );
+
+  const selectedRoutePositions = useMemo(() => {
+    if (!selectedVehicle) return [];
+    return (selectedVehicle.route_plan || [])
+      .map((nid) => nodesById[nid])
+      .filter(Boolean)
+      .map((n) => [n.lat, n.lng]);
+  }, [selectedVehicle, nodesById]);
+
+  const roadPairs = useMemo(() => {
+    const map = new Map();
+    for (const r of state.routes || []) {
+      const key = [r.from_node, r.to_node].sort().join("--");
+      const prev = map.get(key);
+      const disrupted = r.blocked || r.delay_multiplier > 1.1;
+      if (!prev || disrupted) map.set(key, r);
     }
-  }
+    return [...map.values()];
+  }, [state.routes]);
 
   return (
-    <div className="card">
-      <div className="card-header">
-        <h2 className="card-title">Live District Cold-Chain Map</h2>
-        <span style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>
-          {state.district_name} · Illustrative Coordinates
+    <div className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title">Tactical District Corridor Map</h2>
+        <span className="panel-meta">
+          {selectedCons
+            ? `TRACKING ${selectedCons.id} → ${selectedCons.destination}`
+            : "CLICK VEHICLE OR CARD TO TRACE CORRIDOR"}
         </span>
       </div>
 
       <MapContainer center={[30.31, 78.84]} zoom={10} scrollWheelZoom={false}>
         <TileLayer
-          attribution="&copy; OpenStreetMap contributors"
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution="&copy; OpenStreetMap &copy; CARTO"
+          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
         />
 
-        {[...roadPairs.values()].map((r) => {
+        {roadPairs.map((r) => {
           const a = nodesById[r.from_node];
           const b = nodesById[r.to_node];
           if (!a || !b) return null;
@@ -74,89 +138,101 @@ export default function DistrictMap({ state }) {
               ]}
               pathOptions={{
                 color,
-                weight: r.blocked ? 5 : 3.5,
+                weight: r.blocked ? 5 : r.delay_multiplier > 1.1 ? 4 : 2.5,
                 dashArray: r.blocked ? "8 6" : undefined,
-                opacity: 0.85,
+                opacity: r.blocked ? 0.95 : 0.72,
               }}
             >
               <Tooltip sticky>
-                {r.id.replace(/_(FWD|REV)$/, "")}: {r.from_node} ↔ {r.to_node} ·{" "}
-                {r.distance_km} km ·{" "}
+                <strong>{r.id.replace(/_(FWD|REV)$/, "")}</strong>: {r.from_node} ↔{" "}
+                {r.to_node} · {r.distance_km} km ·{" "}
                 {r.blocked
-                  ? "BLOCKED"
+                  ? "BLOCKED (WASHOUT)"
                   : r.delay_multiplier > 1.1
                   ? `DELAY ${r.delay_multiplier.toFixed(1)}x`
-                  : "Clear"}
+                  : `Quality ${(r.road_quality * 100).toFixed(0)}%`}
               </Tooltip>
             </Polyline>
           );
         })}
 
+        {selectedRoutePositions.length >= 2 && (
+          <Polyline
+            positions={selectedRoutePositions}
+            pathOptions={{
+              color: "#0284c7",
+              weight: 6,
+              opacity: 0.88,
+            }}
+          />
+        )}
+
         {(state.nodes || []).map((n) => {
           const hubOutage = n.type === "hub" && !n.cold_store_active;
           return (
-            <CircleMarker
-              key={n.id}
-              center={[n.lat, n.lng]}
-              radius={n.type === "depot" ? 10 : n.type === "hub" ? 9 : 7}
-              pathOptions={{
-                color: hubOutage ? "#dc2626" : "#ffffff",
-                weight: hubOutage ? 3 : 2,
-                fillColor: NODE_COLORS[n.type] || "#334155",
-                fillOpacity: 0.95,
-              }}
-            >
-              <Tooltip direction="top" offset={[0, -6]}>
-                <strong>{n.name}</strong> ({n.id})<br />
-                Ambient: {n.ambient_temp_c.toFixed(1)} °C
-                {n.has_cold_store &&
-                  ` · Cold Store: ${n.cold_store_active ? "ACTIVE" : "POWER FAILURE"}`}
-              </Tooltip>
-            </CircleMarker>
+            <React.Fragment key={n.id}>
+              <CircleMarker
+                center={[n.lat, n.lng]}
+                radius={n.type === "depot" ? 9 : n.type === "hub" ? 8 : 6}
+                pathOptions={{
+                  color: hubOutage ? "#dc2626" : "#ffffff",
+                  weight: hubOutage ? 3 : 2,
+                  fillColor: NODE_COLORS[n.type] || "#334155",
+                  fillOpacity: 0.95,
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -6]}>
+                  <strong>{n.name}</strong> ({n.id})<br />
+                  Ambient: {n.ambient_temp_c.toFixed(1)} °C
+                  {n.has_cold_store &&
+                    ` · Cold Store: ${n.cold_store_active ? "ACTIVE" : "POWER OUTAGE"}`}
+                </Tooltip>
+              </CircleMarker>
+              <Marker
+                position={[n.lat, n.lng]}
+                icon={createFacilityLabelIcon(NODE_SHORT[n.id] || n.id, hubOutage)}
+                interactive={false}
+              />
+            </React.Fragment>
           );
         })}
 
-        {(state.vehicles || []).map((v) => {
+        {(state.vehicles || []).map((v, idx) => {
           const cons = consByVehicle[v.id];
-          const gauge = cons ? cons.gauge_status : "green";
+          if (!cons) return null;
+          const gauge = cons.gauge_status || "green";
+          const isSelected = cons.id === selectedConsId;
+          const [dLat, dLng] =
+            v.progress_on_leg_km < 0.5 && v.route_index === 0
+              ? VEHICLE_OFFSETS[idx % VEHICLE_OFFSETS.length]
+              : [0, 0];
+
           return (
-            <CircleMarker
+            <Marker
               key={v.id}
-              center={[v.lat, v.lng]}
-              radius={7}
-              pathOptions={{
-                color: "#0f172a",
-                weight: 2.5,
-                fillColor: GAUGE_COLORS[gauge] || "#2563eb",
-                fillOpacity: 1,
+              position={[v.lat + dLat, v.lng + dLng]}
+              icon={createVehicleIcon(v.id, cons.internal_temp, gauge, isSelected)}
+              eventHandlers={{
+                click: () => onSelectConsignment(isSelected ? null : cons.id),
               }}
             >
-              <Tooltip permanent direction="right" offset={[6, 0]}>
-                <span style={{ fontWeight: 700, fontSize: 11 }}>
-                  {v.id} {cons ? `· ${cons.internal_temp.toFixed(1)}°C` : ""}
-                </span>
+              <Tooltip direction="top" offset={[0, -10]}>
+                <strong>{cons.id}</strong> ({v.id}) → {cons.destination}<br />
+                Temp: {cons.internal_temp.toFixed(1)} °C · TTE:{" "}
+                {cons.predicted_tte_min.toFixed(0)} min · Status: {v.status}
               </Tooltip>
-            </CircleMarker>
+            </Marker>
           );
         })}
       </MapContainer>
 
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 14,
-          marginTop: 8,
-          fontSize: 12,
-          fontWeight: 600,
-          color: "#334155",
-        }}
-      >
-        <span>● Depot (#1d4ed8)</span>
-        <span>● Cold-Store Hub (#6d28d9)</span>
-        <span>● Health Centre (#0f766e)</span>
-        <span>● Vehicle (Green/Amber/Red by hold status)</span>
-        <span style={{ color: "#dc2626" }}>--- Blocked Road</span>
+      <div className="map-legend">
+        <span>■ Depot (#1d4ed8)</span>
+        <span>■ Cold-Store Hub (#6d28d9)</span>
+        <span>■ Health Centre (#0f766e)</span>
+        <span style={{ color: "#0284c7" }}>━━ Active Tracked Route</span>
+        <span style={{ color: "#d97706" }}>━━ Delayed Road</span>
+        <span style={{ color: "#dc2626" }}>--- Blocked Washout</span>
       </div>
     </div>
   );
