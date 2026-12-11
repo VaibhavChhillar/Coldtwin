@@ -1,11 +1,11 @@
 {
   "train_runs": 120,
   "held_out_runs": 30,
-  "train_rows": 8750,
-  "held_out_rows": 2121,
-  "model_mae_min": 14.564,
-  "naive_baseline_mae_min": 17.607,
-  "mae_improvement_min": 3.043,
+  "train_rows": 8521,
+  "held_out_rows": 2058,
+  "model_mae_min": 18.653,
+  "naive_baseline_mae_min": 31.349,
+  "mae_improvement_min": 12.695,
   "features": [
     "ambient_temp_c",
     "elapsed_min",

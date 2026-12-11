@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from pathlib import Path
+from collections import deque
 from typing import Any
 
 from coldtwin.batch import _remaining_route_metrics
@@ -20,9 +20,9 @@ from coldtwin.snapshot import (
     fast_forward,
     take_snapshot,
 )
-from coldtwin.thermal import estimate_remaining_hold_time
 
 RESULTS_JSON_PATH = PROJECT_ROOT / "results" / "results.json"
+MAX_HISTORY_POINTS = 240
 
 
 def _compute_gauge_status(
@@ -64,10 +64,14 @@ class TwinRuntime:
         self.demo_mode: bool = False
         self.demo_disruption_triggered: bool = False
         self._scenario_counter: int = 0
+        self._history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY_POINTS)
+        self._pending_history_deltas: list[dict[str, Any]] = []
+        self._disruption_markers: list[dict[str, Any]] = []
 
         self.sim: ColdTwinSimulation = self._create_sim(
             seed=self.params.simulation.seed, lid_open_prob=0.2
         )
+        self._record_history_point()
 
     def _create_sim(
         self, seed: int, lid_open_prob: float = 0.2
@@ -80,6 +84,29 @@ class TwinRuntime:
             lid_open_prob_per_hour=lid_open_prob,
         )
 
+    def _record_history_point(self) -> None:
+        t = round(float(self.sim.env.now), 1)
+        hold_times = self.sim.get_hold_times()
+        cons_data: dict[str, dict[str, float]] = {}
+        for cons in self.sim.network.consignments:
+            box = self.sim._boxes_by_id[cons.cold_box_id]
+            coolant_pct = (
+                round((box.coolant_remaining / box.coolant_capacity) * 100.0, 1)
+                if box.coolant_capacity > 0
+                else 0.0
+            )
+            cons_data[cons.id] = {
+                "temp_c": round(box.internal_temp, 2),
+                "hold_min": round(hold_times.get(cons.id, 0.0), 1),
+                "coolant_pct": coolant_pct,
+            }
+        point = {"time_min": t, "consignments": cons_data}
+        if self._history and abs(self._history[-1]["time_min"] - t) < 0.05:
+            self._history[-1] = point
+        else:
+            self._history.append(point)
+            self._pending_history_deltas.append(point)
+
     def reset(self, seed: int | None = None, demo_mode: bool = False) -> dict[str, Any]:
         """Reset simulation to t=0 with clean baseline state."""
         with self.lock:
@@ -88,28 +115,33 @@ class TwinRuntime:
             self.demo_mode = demo_mode
             self.demo_disruption_triggered = False
             self._scenario_counter = 0
+            self._history.clear()
+            self._pending_history_deltas.clear()
+            self._disruption_markers.clear()
             self.sim = self._create_sim(
                 seed=used_seed,
                 lid_open_prob=0.0 if demo_mode else 0.2,
             )
-            return self.get_network_state()
+            self._record_history_point()
+            return self.get_network_state(include_full_history=True)
 
     def start_demo(self) -> dict[str, Any]:
         """Start deterministic scripted demo from fixed seed=42."""
         with self.lock:
             self.reset(seed=42, demo_mode=True)
             self.speed_multiplier = 5.0
-            # Advance briefly so all 5 vehicles are visibly moving out from depot, all green.
-            self.sim.run(until_min=15.0)
+            for target_t in (5.0, 10.0, 15.0):
+                self.sim.run(until_min=target_t)
+                self._record_history_point()
             self.running = True
-            return self.get_network_state()
+            return self.get_network_state(include_full_history=True)
 
     def trigger_demo_disruption(self) -> dict[str, Any]:
-        """Trigger deterministic road washout (R07) + heatwave (area_east)."""
+        """Trigger deterministic road washout (R07, R11) + heatwave (area_east)."""
         with self.lock:
             if not self.demo_disruption_triggered:
                 t = float(self.sim.env.now)
-                self.sim.inject_scenario(
+                for scen in (
                     Scenario(
                         id="DEMO_WASH_R07",
                         type="road_washout",
@@ -117,9 +149,7 @@ class TwinRuntime:
                         duration=260.0,
                         severity=0.92,
                         target="R07",
-                    )
-                )
-                self.sim.inject_scenario(
+                    ),
                     Scenario(
                         id="DEMO_WASH_R11",
                         type="road_washout",
@@ -127,9 +157,7 @@ class TwinRuntime:
                         duration=260.0,
                         severity=0.82,
                         target="R11",
-                    )
-                )
-                self.sim.inject_scenario(
+                    ),
                     Scenario(
                         id="DEMO_HEAT_EAST",
                         type="heatwave",
@@ -137,10 +165,18 @@ class TwinRuntime:
                         duration=280.0,
                         severity=0.90,
                         target="area_east",
-                    )
+                    ),
+                ):
+                    self.sim.inject_scenario(scen)
+                self._disruption_markers.append(
+                    {
+                        "time_min": round(t, 1),
+                        "label": "Washout (R07/R11) + Heatwave",
+                        "type": "demo_disruption",
+                    }
                 )
                 self.demo_disruption_triggered = True
-            return self.get_network_state()
+            return self.get_network_state(include_full_history=True)
 
     def tick(self, delta_min: float | None = None) -> dict[str, Any]:
         """Advance live simulation by delta_min (or speed_multiplier if running)."""
@@ -152,14 +188,24 @@ class TwinRuntime:
                     float(self.sim.env.now) + step,
                 )
                 self.sim.run(until_min=target)
-                # In scripted demo mode, auto-trigger washout + heatwave at t=25 min.
+                self._record_history_point()
                 if (
                     self.demo_mode
                     and not self.demo_disruption_triggered
                     and float(self.sim.env.now) >= 25.0
                 ):
                     self.trigger_demo_disruption()
-            return self.get_network_state()
+            return self.get_network_state(include_full_history=False)
+
+    def pop_ws_payload(self) -> dict[str, Any]:
+        """Advance if running and return compact WebSocket delta payload."""
+        with self.lock:
+            if self.running:
+                self.tick()
+            payload = self.get_network_state(include_full_history=False)
+            payload["history_delta"] = list(self._pending_history_deltas)
+            self._pending_history_deltas.clear()
+            return payload
 
     def set_control(
         self, running: bool | None = None, speed_multiplier: float | None = None
@@ -184,16 +230,24 @@ class TwinRuntime:
     ) -> dict[str, Any]:
         with self.lock:
             self._scenario_counter += 1
+            t = float(self.sim.env.now)
             scen = Scenario(
                 id=f"SCEN_LIVE_{self._scenario_counter}",
                 type=scen_type,  # type: ignore[arg-type]
-                start_time=float(self.sim.env.now),
+                start_time=t,
                 duration=duration,
                 severity=severity,
                 target=target,
             )
             self.sim.inject_scenario(scen)
-            return self.get_network_state()
+            self._disruption_markers.append(
+                {
+                    "time_min": round(t, 1),
+                    "label": f"{scen_type.replace('_', ' ')} ({target})",
+                    "type": scen_type,
+                }
+            )
+            return self.get_network_state(include_full_history=True)
 
     def get_predictions(self) -> dict[str, Any]:
         with self.lock:
@@ -206,7 +260,9 @@ class TwinRuntime:
                 p = preds[cons.id]
                 hold_min = hold_times[cons.id]
                 exp_delay, road_q = _remaining_route_metrics(self.sim, veh.id)
-                rem_eta = max(0.0, (cons.planned_eta_min + exp_delay) - float(self.sim.env.now))
+                rem_eta = max(
+                    0.0, (cons.planned_eta_min + exp_delay) - float(self.sim.env.now)
+                )
                 margin_min = hold_min - rem_eta
                 gauge = _compute_gauge_status(
                     spoiled=cons.spoiled,
@@ -245,15 +301,17 @@ class TwinRuntime:
         scenario: Scenario | None = None,
         actions: list[ActionSpec] | None = None,
     ) -> dict[str, Any]:
-        """Simulate a scenario and optional comparison actions without mutating live sim."""
+        """Simulate a scenario and optional comparison actions with full trajectories."""
         with self.lock:
             snap = take_snapshot(self.sim)
-            baseline = fast_forward(
+            base_ff = fast_forward(
                 snap,
                 action=ActionSpec(action_type="none", description="Do nothing"),
                 extra_scenario=scenario,
                 params=self.params,
-            )["metrics"]
+                return_trajectory=True,
+            )
+            baseline = base_ff["metrics"]
 
             comparisons: list[dict[str, Any]] = []
             for act in actions or []:
@@ -262,19 +320,25 @@ class TwinRuntime:
                     action=act,
                     extra_scenario=scenario,
                     params=self.params,
+                    return_trajectory=True,
                 )
                 m = res["metrics"]
                 comparisons.append(
                     {
                         "action": act.model_dump(),
-                        "doses_saved": int(m["preserved_doses"]) - int(baseline["preserved_doses"]),
+                        "doses_saved": int(m["preserved_doses"])
+                        - int(baseline["preserved_doses"]),
                         "delay_added_min": round(
-                            float(m["total_delay_min"]) - float(baseline["total_delay_min"]), 2
+                            float(m["total_delay_min"])
+                            - float(baseline["total_delay_min"]),
+                            2,
                         ),
                         "co2_change_kg": round(
-                            float(m["total_co2_kg"]) - float(baseline["total_co2_kg"]), 3
+                            float(m["total_co2_kg"]) - float(baseline["total_co2_kg"]),
+                            3,
                         ),
                         "projected_metrics": m,
+                        "trajectories": res.get("trajectories", {}),
                     }
                 )
 
@@ -282,17 +346,24 @@ class TwinRuntime:
                 "sim_time_min": round(float(self.sim.env.now), 2),
                 "scenario": scenario.model_dump() if scenario else None,
                 "baseline_metrics": baseline,
+                "baseline_trajectories": base_ff.get("trajectories", {}),
                 "comparisons": comparisons,
             }
 
-    def get_recommendations(self) -> dict[str, Any]:
+    def get_recommendations(self, include_trajectories: bool = True) -> dict[str, Any]:
         with self.lock:
             snap = take_snapshot(self.sim)
-            out = recommend_actions(snap, params=self.params)
+            out = recommend_actions(
+                snap,
+                params=self.params,
+                include_trajectories=include_trajectories,
+            )
             return {
                 "sim_time_min": round(float(self.sim.env.now), 2),
                 "baseline_metrics": out["baseline_metrics"],
+                "baseline_trajectories": out.get("baseline_trajectories", {}),
                 "recommendations": [r.model_dump() for r in out["recommendations"]],
+                "unrecoverable_notice": out.get("unrecoverable_notice"),
             }
 
     def approve_action(self, action: ActionSpec) -> dict[str, Any]:
@@ -300,7 +371,7 @@ class TwinRuntime:
             apply_action_to_simulation(self.sim, action)
             return {
                 "approved": action.model_dump(),
-                "network": self.get_network_state(),
+                "network": self.get_network_state(include_full_history=True),
             }
 
     def get_evaluation_headline(self) -> dict[str, Any]:
@@ -316,7 +387,9 @@ class TwinRuntime:
             "note": "No evaluation run recorded yet. Run scripts/evaluate.py to generate metrics.",
         }
 
-    def get_network_state(self) -> dict[str, Any]:
+    def get_network_state(
+        self, include_full_history: bool = True
+    ) -> dict[str, Any]:
         with self.lock:
             hold_times = self.sim.get_hold_times()
             preds = self.predictor.predict_simulation(self.sim)
@@ -350,12 +423,18 @@ class TwinRuntime:
                     veh_status=veh.status,
                     params=self.params,
                 )
+                coolant_pct = (
+                    round((box.coolant_remaining / box.coolant_capacity) * 100.0, 1)
+                    if box.coolant_capacity > 0
+                    else 0.0
+                )
                 cons_out.append(
                     {
                         **c.model_dump(),
                         "internal_temp": box.internal_temp,
                         "coolant_remaining": box.coolant_remaining,
                         "coolant_capacity": box.coolant_capacity,
+                        "coolant_pct": coolant_pct,
                         "lid_open_events": box.lid_open_events,
                         "remaining_hold_min": hold_min,
                         "predicted_tte_min": preds[c.id]["predicted_tte_min"],
@@ -377,7 +456,8 @@ class TwinRuntime:
                 if s.start_time <= t < (s.start_time + s.duration)
             ]
 
-            return {
+            total_doses = sum(c.doses for c in self.sim.network.consignments)
+            payload: dict[str, Any] = {
                 "district_name": self.sim.network.district_name,
                 "coordinates_note": self.sim.network.coordinates_note,
                 "is_simulated": self.provider.is_simulated,
@@ -387,6 +467,7 @@ class TwinRuntime:
                 "speed_multiplier": self.speed_multiplier,
                 "demo_mode": self.demo_mode,
                 "demo_disruption_triggered": self.demo_disruption_triggered,
+                "total_doses": total_doses,
                 "nodes": [n.model_dump() for n in self.sim.network.nodes],
                 "routes": [r.model_dump() for r in self.sim.network.routes],
                 "cold_boxes": [b.model_dump() for b in self.sim.network.cold_boxes],
@@ -395,5 +476,9 @@ class TwinRuntime:
                 "active_scenarios": active_scenarios,
                 "metrics": self.sim.get_metrics(),
                 "event_log": self.sim.event_log[-15:],
+                "disruption_markers": list(self._disruption_markers),
                 "evaluation_headline": self.get_evaluation_headline(),
             }
+            if include_full_history:
+                payload["history"] = list(self._history)
+            return payload

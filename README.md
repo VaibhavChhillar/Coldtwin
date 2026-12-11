@@ -8,11 +8,21 @@
 
 ## Capabilities
 
-1. **Monitor**: Live district map (`react-leaflet`) with depot, cold-store hubs, remote health centres, moving vehicles, temperature, ETA, lid-open events, and remaining hold-time gauges (`green` / `amber` / `red`) streamed over WebSockets (`1 update/sec`).
+1. **Monitor**: Live schematic district map (`react-leaflet`) with depot, cold-store hubs, remote health centres, hover-only vehicle telemetry, coolant `%` and `2–8 °C` hold-time gauges, plus a capped `240`-point live history chart (`Recharts`) streamed via incremental WebSocket deltas (`1 update/sec`).
 2. **Predict**: `HistGradientBoostingRegressor` (`scikit-learn`) predicting time-to-excursion (`> 8 °C`, capped at `240 min`) from ambient temp, elapsed time, expected delay, coolant remaining, box temp, lid-open count, road quality ahead, and load — trained and evaluated on strictly held-out simulation runs (`scripts/train_predictor.py`).
-3. **Simulate**: Three disruption scenarios — `road_washout`, `heatwave`, and `hub_power_failure` — plus non-mutating What-If comparisons.
-4. **Optimise**: Snapshot (`take_snapshot`) → fast-forward (`fast_forward`) evaluation of candidate actions (`reroute`, `transfer_to_hub`, `resequence`, `dispatch_backup`) ranked on `doses_saved`, `delay_added_min`, and `co2_change_kg`.
-5. **Explain & Draft**: Anthropic Claude (`CLAUDE_MODEL`, default `claude-sonnet-5-5`) narrates twin state and drafts a short field-team message using **only** the numbers supplied by the twin, with a deterministic template fallback when `ANTHROPIC_API_KEY` is unset or an API call fails.
+3. **Simulate**: Three disruption scenarios — `road_washout`, `heatwave`, and `hub_power_failure` — plus non-mutating What-If comparisons with counterfactual `Recharts` temperature projections (`No action` dashed vs `With recommended action` solid, `2–8 °C` shaded safe band).
+4. **Optimise**: Causal snapshot (`take_snapshot`) → fast-forward (`fast_forward`) evaluation of candidate actions (`reroute`, `transfer_to_hub`, `resequence`, `dispatch_backup`, and joint `combined_plan`) ranked by `doses_saved` first, then `delay_added_min` and `co2_change_kg`.
+5. **Explain & Draft**: Anthropic Claude (`CLAUDE_MODEL`, default `claude-sonnet-5-5`) narrates twin state in plain district-manager prose (numbers rounded to 1 decimal place) and drafts a copyable field-team message using **only** twin numbers, with a deterministic template fallback when `ANTHROPIC_API_KEY` is unset.
+
+---
+
+## Dashboard Screenshots (Simulated Data)
+
+### Operations Control Tower (`1366×768`)
+![Operations Control Tower](docs/screenshots/operations_1366x768.png)
+
+### Benchmark Evaluation & Event Audit (`Results` Tab)
+![Benchmark Evaluation](docs/screenshots/results_evaluation.png)
 
 ---
 
@@ -59,28 +69,28 @@ python run.py
 # 1. Train & evaluate time-to-excursion model on held-out simulation runs
 python scripts/train_predictor.py --runs 150
 
-# 2. Run paired Baseline vs Twin evaluation across 200 seeded scenarios
+# 2. Run paired Baseline vs Reactive vs Twin evaluation across 200 seeded scenarios
 python scripts/evaluate.py --runs 200
 
 # 3. Run full pytest unit & API smoke suite
 python -m pytest -v
 ```
 
-Latest generated benchmark outputs are saved in [`results/results.md`](results/results.md) and [`results/results.csv`](results/results.csv), and surfaced dynamically in the UI's **Evaluation Benchmark Headline** card via `results/results.json`.
+Latest generated benchmark outputs (mean and SD spread across runs) are saved in [`results/results.md`](results/results.md) and [`results/results.csv`](results/results.csv), and rendered dynamically with `Recharts` error-bar charts in the **Results** tab via `results/results.json`.
 
 ---
 
 ## Architecture Overview
 
-- `backend/coldtwin/models.py` & `network.py`: Domain models and seeded district topology (`1` depot, `2` hubs, `5` remote PHCs, `22` directed road segments).
+- `backend/coldtwin/models.py` & `network.py`: Domain models and seeded district topology (`1` depot, `2` hubs, `5` remote PHCs, `24` directed road segments including mountain bypass `R12`).
 - `backend/coldtwin/thermal.py`: Lumped two-stage cold-box thermal model (`4 °C` coolant plateau → first-order post-coolant warm-up + lid-open heat pulses).
 - `backend/coldtwin/simulation.py`: `SimPy` discrete-event simulation sharing `step_simulation_tick` with `snapshot.py`.
-- `backend/coldtwin/scenarios.py` & `batch.py`: Disruption modifiers (`road_washout`, `heatwave`, `hub_power_failure`) and seeded batch runner.
-- `backend/coldtwin/snapshot.py` & `optimiser.py`: Pure-Python `take_snapshot` + `fast_forward` rollout engine (without cloning SimPy environments) and multi-objective action ranker.
+- `backend/coldtwin/scenarios.py` & `batch.py`: Disruption modifiers (`road_washout`, `heatwave`, `hub_power_failure`) and stochastic-reality batch runner.
+- `backend/coldtwin/snapshot.py` & `optimiser.py`: Causal `take_snapshot` + `fast_forward` rollout engine (without cloning SimPy environments) and dose-first multi-objective action ranker (`combined_plan` + individual actions).
 - `backend/coldtwin/predictor.py`: Held-out run ML time-to-excursion regressor vs naive linear extrapolation baseline.
 - `backend/coldtwin/data_provider.py`: `DataProvider` interface, `SyntheticProvider`, and `ULIPProvider` stub (`NotImplementedError`).
-- `backend/coldtwin/api.py`, `runtime.py`, `agent.py`: FastAPI + WebSocket server, deterministic demo orchestrator, and grounded LLM explainer/fallback.
-- `frontend/`: React + Vite + `react-leaflet` dashboard with Manager (can approve) and Field (read-only + message brief) demo role switch.
+- `backend/coldtwin/api.py`, `runtime.py`, `agent.py`: FastAPI + WebSocket delta server, deterministic demo orchestrator, and grounded LLM explainer/fallback.
+- `frontend/`: React + Vite + `react-leaflet` + `Recharts` control tower with **Presentation Mode**, **Operations / Results** tabs, and Manager / Field (read-only) demo role switch.
 
 ---
 

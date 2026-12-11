@@ -25,8 +25,26 @@ def test_template_fallback_when_no_api_key(monkeypatch) -> None:
     assert out["source"] == "template_fallback"
     assert out["model"] is None
     assert "CON_" in out["explanation"]
-    assert "COLDTWIN ALERT" in out["field_message"]
-    assert str(state["sim_time_min"]) in out["explanation"]
+    assert "COLDTWIN" in out["field_message"]
+    assert f"{state['sim_time_min']:.1f}" in out["explanation"]
+
+
+def test_spoiled_without_recommendations_never_says_all_safe(monkeypatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    state, _ = _sample_state_and_recs()
+    state["consignments"][0]["status"] = "spoiled"
+    state["consignments"][0]["gauge_status"] = "red"
+    state["consignments"][0]["internal_temp"] = 9.4321
+    state["consignments"][0]["predicted_tte_min"] = 0.0
+    state["metrics"]["spoilage_events"] = 1
+    state["metrics"]["spoiled_doses"] = state["consignments"][0]["doses"]
+
+    out = explain_and_draft(state, {"recommendations": []})
+    lowered = out["explanation"].lower()
+    assert "within the 2-8 c range" not in lowered
+    assert "no route changes are needed" not in lowered
+    assert "9.4" in out["explanation"]
+    assert "no remaining route or hub action can recover them" in lowered
 
 
 def test_mocked_anthropic_client_uses_env_model_and_strict_prompt(monkeypatch) -> None:

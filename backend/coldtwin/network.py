@@ -37,6 +37,7 @@ _BASE_ROADS: list[tuple[str, str, str, float, float, float]] = [
     ("R09", "PHC_01", "PHC_02", 17.5, 0.52, 30.0),
     ("R10", "PHC_03", "PHC_05", 20.0, 0.48, 28.0),
     ("R11", "PHC_04", "PHC_05", 23.0, 0.50, 30.0),
+    ("R12", "PHC_02", "PHC_03", 21.0, 0.56, 33.0),
 ]
 
 
@@ -215,14 +216,12 @@ def build_seeded_network(
         cons_id = f"CON_{idx:02d}"
 
         insulation = round(
-            cfg.thermal.default_insulation_factor * rng.uniform(0.9, 1.15), 3
+            cfg.thermal.default_insulation_factor * rng.uniform(0.75, 1.28), 3
         )
         coolant_cap = round(
-            cfg.thermal.default_coolant_capacity * rng.uniform(0.9, 1.1), 2
+            cfg.thermal.default_coolant_capacity * rng.uniform(0.70, 1.20), 2
         )
-        initial_temp = round(
-            cfg.thermal.initial_box_temp_c + rng.uniform(-0.3, 0.4), 2
-        )
+        initial_temp = round(3.3 + rng.uniform(0.0, 1.6), 2)
 
         cold_boxes.append(
             ColdBox(

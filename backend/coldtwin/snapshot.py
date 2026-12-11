@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from coldtwin.config import ColdTwinParams, get_params
 from coldtwin.models import (
@@ -22,10 +22,17 @@ from coldtwin.simulation import (
     ambient_at_time,
     compute_simulation_metrics,
     step_simulation_tick,
+    vehicle_ambient,
 )
+from coldtwin.thermal import estimate_remaining_hold_time
 
 ActionType = Literal[
-    "none", "reroute", "transfer_to_hub", "resequence", "dispatch_backup"
+    "none",
+    "reroute",
+    "transfer_to_hub",
+    "resequence",
+    "dispatch_backup",
+    "combined_plan",
 ]
 
 
@@ -36,6 +43,10 @@ class ActionSpec(BaseModel):
     target_consignment_id: str | None = None
     hub_id: str | None = None
     description: str = ""
+    sub_actions: list["ActionSpec"] = Field(default_factory=list)
+
+
+ActionSpec.model_rebuild()
 
 
 class SimulationSnapshot(BaseModel):
@@ -50,13 +61,32 @@ class SimulationSnapshot(BaseModel):
     backup_dispatches: int
 
 
-def take_snapshot(sim: ColdTwinSimulation) -> SimulationSnapshot:
-    """Capture a deep copy of simulation state without cloning SimPy internals."""
+def take_snapshot(
+    sim: ColdTwinSimulation,
+    include_future_scenarios: bool = True,
+) -> SimulationSnapshot:
+    """Capture a deep copy of simulation state without cloning SimPy internals.
+
+    Set include_future_scenarios=False inside evaluation policies so decisions
+    only use disruptions that have already started by sim.env.now.
+    """
+    now = float(sim.env.now)
+    if include_future_scenarios:
+        scenarios = [s.model_copy(deep=True) for s in sim.scenarios]
+        offsets = dict(sim._base_node_offsets)
+    else:
+        scenarios = [
+            s.model_copy(deep=True)
+            for s in sim.scenarios
+            if s.start_time <= now
+        ]
+        offsets = dict(sim._nominal_node_offsets)
+
     return SimulationSnapshot(
-        sim_time_min=float(sim.env.now),
+        sim_time_min=now,
         network=sim.network.model_copy(deep=True),
-        scenarios=[s.model_copy(deep=True) for s in sim.scenarios],
-        base_node_offsets=dict(sim._base_node_offsets),
+        scenarios=scenarios,
+        base_node_offsets=offsets,
         total_vehicle_km=sim.total_vehicle_km,
         total_hub_cold_hours=sim.total_hub_cold_hours,
         backup_dispatches=sim.backup_dispatches,
@@ -74,7 +104,6 @@ def _anchor_node_for_replan(
     u = veh.route_plan[veh.route_index]
     v = veh.route_plan[veh.route_index + 1]
     leg = routes_by_pair.get((u, v))
-    # Allow turning back to leg origin u if leg is blocked/severely delayed and early on leg.
     if (
         leg is not None
         and (leg.blocked or leg.delay_multiplier > 1.2)
@@ -126,7 +155,19 @@ def apply_action_to_state(
 
     Returns (added_turnaround_km, added_backup_dispatches).
     """
-    if action.action_type == "none" or action.target_consignment_id is None:
+    if action.action_type == "none":
+        return 0.0, 0
+
+    if action.action_type == "combined_plan":
+        total_km = 0.0
+        total_bk = 0
+        for sub in action.sub_actions:
+            km, bk = apply_action_to_state(network, sub, params)
+            total_km += km
+            total_bk += bk
+        return total_km, total_bk
+
+    if action.target_consignment_id is None:
         return 0.0, 0
 
     cons_map: dict[str, Consignment] = {c.id: c for c in network.consignments}
@@ -156,7 +197,11 @@ def apply_action_to_state(
             veh.route_plan = veh.route_plan[: veh.route_index + 1]
             veh.target_hub_id = hub_id
             hub_node = next(n for n in network.nodes if n.id == hub_id)
-            if hub_node.has_cold_store and hub_node.cold_store_active and not cons.spoiled:
+            if (
+                hub_node.has_cold_store
+                and hub_node.cold_store_active
+                and not cons.spoiled
+            ):
                 veh.status = "transferred"
                 cons.status = "at_hub_cold_store"
             return turnaround_km, 0
@@ -181,21 +226,23 @@ def apply_action_to_state(
         return turnaround_km, 0
 
     if action.action_type == "dispatch_backup":
-        # Dispatch dedicated backup vehicle from the District Depot (DEPOT_01).
+        # Dispatch high-priority backup vehicle from the District Depot (DEPOT_01)
+        # with fresh conditioned cold box and fast response speed.
         best_origin = "DEPOT_01"
         res = shortest_route_plan(network.routes, best_origin, cons.destination)
         if res is None:
             return 0.0, 0
         best_plan = res[0]
 
-        # Retire original vehicle and spawn dedicated faster backup with conditioned box.
         veh.status = "transferred"
         new_box_id = f"BOX_BK_{cons.id}"
         new_veh_id = f"VEH_BK_{cons.id}"
         network.cold_boxes.append(
             ColdBox(
                 id=new_box_id,
-                insulation_factor=round(params.thermal.default_insulation_factor * 1.1, 3),
+                insulation_factor=round(
+                    params.thermal.default_insulation_factor * 1.15, 3
+                ),
                 coolant_capacity=params.thermal.default_coolant_capacity,
                 coolant_remaining=params.thermal.default_coolant_capacity,
                 internal_temp=params.thermal.initial_box_temp_c,
@@ -211,7 +258,7 @@ def apply_action_to_state(
                 route_index=0,
                 progress_on_leg_km=0.0,
                 status="en_route",
-                speed_override_kmh=params.simulation.backup_speed_kmh,
+                speed_override_kmh=max(52.0, params.simulation.backup_speed_kmh),
             )
         )
         cons.vehicle_id = new_veh_id
@@ -234,7 +281,6 @@ def apply_action_to_simulation(
     sim.total_vehicle_km += added_km
     sim.backup_dispatches += added_backups
 
-    # Refresh simulation lookup indexes if a backup vehicle/box was added.
     sim._boxes_by_id = {b.id: b for b in sim.network.cold_boxes}
     sim._vehicles_by_id = {v.id: v for v in sim.network.vehicles}
     sim._cons_by_veh = {c.vehicle_id: c for c in sim.network.consignments}
@@ -245,8 +291,47 @@ def apply_action_to_simulation(
             "action_type": action.action_type,
             "target_consignment_id": action.target_consignment_id,
             "hub_id": action.hub_id,
+            "description": action.description,
         }
     )
+
+
+def _record_trajectory_point(
+    trajectories: dict[str, list[dict[str, float]]],
+    net: DistrictNetwork,
+    sim_time_min: float,
+    nodes_by_id: dict[str, Any],
+    boxes_by_id: dict[str, ColdBox],
+    vehicles_by_id: dict[str, Vehicle],
+    routes_by_pair: dict[tuple[str, str], Route],
+    cfg: ColdTwinParams,
+) -> None:
+    for cons in net.consignments:
+        box = boxes_by_id[cons.cold_box_id]
+        veh = vehicles_by_id[cons.vehicle_id]
+        curr_node = nodes_by_id[veh.current_node_id]
+        if (
+            cons.status == "at_hub_cold_store"
+            and curr_node.has_cold_store
+            and curr_node.cold_store_active
+        ):
+            hold_min = cfg.prediction.max_horizon_minutes
+        else:
+            ambient = vehicle_ambient(veh, nodes_by_id, routes_by_pair)
+            hold_min = estimate_remaining_hold_time(box, ambient, params=cfg)
+        coolant_pct = (
+            round((box.coolant_remaining / box.coolant_capacity) * 100.0, 1)
+            if box.coolant_capacity > 0
+            else 0.0
+        )
+        trajectories.setdefault(cons.id, []).append(
+            {
+                "time_min": round(sim_time_min, 1),
+                "temp_c": round(box.internal_temp, 2),
+                "hold_min": round(hold_min, 1),
+                "coolant_pct": coolant_pct,
+            }
+        )
 
 
 def fast_forward(
@@ -255,6 +340,8 @@ def fast_forward(
     extra_scenario: Scenario | None = None,
     until_min: float | None = None,
     params: ColdTwinParams | None = None,
+    return_trajectory: bool = False,
+    trajectory_interval_min: float = 5.0,
 ) -> dict[str, Any]:
     """Deterministically fast-forward a snapshot under an optional action and scenario."""
     cfg = params or get_params()
@@ -268,11 +355,8 @@ def fast_forward(
     total_hub_h = snapshot.total_hub_cold_hours
     backup_dispatches = snapshot.backup_dispatches
 
-    # Ensure scenario effects at current t are synced before evaluating action routing.
     base_ambient = {
-        nid: ambient_at_time(
-            cfg.simulation.ambient_base_c + offset, t, cfg
-        )
+        nid: ambient_at_time(cfg.simulation.ambient_base_c + offset, t, cfg)
         for nid, offset in snapshot.base_node_offsets.items()
     }
     apply_active_scenarios_to_network(net, scenarios, t, base_ambient)
@@ -287,6 +371,21 @@ def fast_forward(
     vehicles_by_id = {v.id: v for v in net.vehicles}
     cons_by_veh = {c.vehicle_id: c for c in net.consignments}
     routes_by_pair = {(r.from_node, r.to_node): r for r in net.routes}
+
+    trajectories: dict[str, list[dict[str, float]]] = {}
+    next_sample_t = t
+    if return_trajectory:
+        _record_trajectory_point(
+            trajectories,
+            net,
+            t,
+            nodes_by_id,
+            boxes_by_id,
+            vehicles_by_id,
+            routes_by_pair,
+            cfg,
+        )
+        next_sample_t = t + trajectory_interval_min
 
     target_t = cfg.simulation.max_sim_minutes if until_min is None else until_min
     dt = cfg.simulation.dt_minutes
@@ -313,6 +412,36 @@ def fast_forward(
         total_hub_h += added_h
         t += step_dt
 
+        if return_trajectory and t + 1e-6 >= next_sample_t:
+            _record_trajectory_point(
+                trajectories,
+                net,
+                t,
+                nodes_by_id,
+                boxes_by_id,
+                vehicles_by_id,
+                routes_by_pair,
+                cfg,
+            )
+            next_sample_t += trajectory_interval_min
+
+    if return_trajectory and (
+        not trajectories
+        or any(
+            abs(pts[-1]["time_min"] - t) > 0.5 for pts in trajectories.values() if pts
+        )
+    ):
+        _record_trajectory_point(
+            trajectories,
+            net,
+            t,
+            nodes_by_id,
+            boxes_by_id,
+            vehicles_by_id,
+            routes_by_pair,
+            cfg,
+        )
+
     metrics = compute_simulation_metrics(
         network=net,
         sim_time_min=t,
@@ -321,7 +450,10 @@ def fast_forward(
         backup_dispatches=backup_dispatches,
         params=cfg,
     )
-    return {
+    out: dict[str, Any] = {
         "metrics": metrics,
         "network": net,
     }
+    if return_trajectory:
+        out["trajectories"] = trajectories
+    return out

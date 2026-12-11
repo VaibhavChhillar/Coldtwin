@@ -315,6 +315,7 @@ class ColdTwinSimulation:
         params: ColdTwinParams | None = None,
         lid_open_prob_per_hour: float = 0.25,
         scenarios: list[Scenario] | None = None,
+        ambient_jitter_c: float = 0.0,
     ) -> None:
         self.params: ColdTwinParams = params or get_params()
         self.network: DistrictNetwork = (
@@ -325,6 +326,7 @@ class ColdTwinSimulation:
         self.seed = self.network.seed if seed is None else seed
         self.rng = random.Random(self.seed + 1009)
         self.lid_open_prob_per_hour = lid_open_prob_per_hour
+        self.ambient_jitter_c = ambient_jitter_c
         self.scenarios: list[Scenario] = [
             s.model_copy(deep=True) for s in (scenarios or [])
         ]
@@ -336,9 +338,13 @@ class ColdTwinSimulation:
         self.event_log: list[dict[str, Any]] = []
 
         self._nodes_by_id: dict[str, Node] = {n.id: n for n in self.network.nodes}
-        self._base_node_offsets: dict[str, float] = {
+        self._nominal_node_offsets: dict[str, float] = {
             n.id: n.ambient_temp_c - self.params.simulation.ambient_base_c
             for n in self.network.nodes
+        }
+        self._base_node_offsets: dict[str, float] = {
+            nid: off + ambient_jitter_c
+            for nid, off in self._nominal_node_offsets.items()
         }
         self._boxes_by_id: dict[str, ColdBox] = {
             b.id: b for b in self.network.cold_boxes
@@ -391,6 +397,9 @@ class ColdTwinSimulation:
     def _tick_loop(self) -> simpy.events.Event:
         dt = self.params.simulation.dt_minutes
         while True:
+            if self.all_finished():
+                yield self.env.timeout(dt)
+                continue
             t = float(self.env.now)
             added_km, added_hub_h = step_simulation_tick(
                 network=self.network,

@@ -170,14 +170,11 @@ async def post_agent_explain(req: AgentExplainRequest | None = None) -> dict[str
 
 @app.websocket("/ws")
 async def websocket_stream(ws: WebSocket) -> None:
-    """Stream live digital-twin state at 1 update/sec."""
+    """Stream live digital-twin state and compact history deltas at 1 update/sec."""
     await ws.accept()
     try:
         while True:
-            if runtime.running:
-                payload = runtime.tick()
-            else:
-                payload = runtime.get_network_state()
+            payload = runtime.pop_ws_payload()
             await ws.send_json(payload)
             await asyncio.sleep(1.0)
     except WebSocketDisconnect:

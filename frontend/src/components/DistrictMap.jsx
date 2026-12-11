@@ -15,43 +15,39 @@ const NODE_COLORS = {
   health_centre: "#0f766e",
 };
 
-const NODE_SHORT = {
-  DEPOT_01: "DEPOT",
-  HUB_01: "HUB-1",
-  HUB_02: "HUB-2",
-  PHC_01: "PHC-1",
-  PHC_02: "PHC-2",
-  PHC_03: "PHC-3",
-  PHC_04: "PHC-4",
-  PHC_05: "PHC-5",
+const GAUGE_COLORS = {
+  green: "#16a34a",
+  amber: "#d97706",
+  red: "#dc2626",
 };
 
-// Spread offsets (~35-55px at zoom 10) so chips never overlap at Depot or in convoy.
-const CONVOY_OFFSETS = [
-  [-0.026, -0.055],
-  [0.026, -0.055],
-  [-0.028, 0.055],
-  [0.0, 0.068],
-  [0.028, 0.055],
-];
+const NODE_SHORT = {
+  DEPOT_01: "Depot",
+  HUB_01: "Hub 1",
+  HUB_02: "Hub 2",
+  PHC_01: "PHC 1",
+  PHC_02: "PHC 2",
+  PHC_03: "PHC 3",
+  PHC_04: "PHC 4",
+  PHC_05: "PHC 5",
+};
 
-function createVehicleIcon(vehId, tempC, gauge, selected) {
-  const chipClass = `vehicle-chip chip-${gauge} ${selected ? "chip-selected" : ""}`;
-  const shortVeh = vehId.replace("VEH_0", "V").replace("VEH_", "V");
-  return L.divIcon({
-    className: "tower-node-badge",
-    html: `<div class="${chipClass}">${shortVeh} ${tempC.toFixed(1)}°</div>`,
-    iconSize: [58, 19],
-    iconAnchor: [29, 9],
-  });
-}
+const CONVOY_OFFSETS = [
+  [-0.012, -0.018],
+  [0.012, -0.018],
+  [-0.012, 0.018],
+  [0.0, 0.024],
+  [0.012, 0.018],
+];
 
 function createFacilityLabelIcon(label, outage) {
   return L.divIcon({
     className: "tower-node-badge",
-    html: `<div class="facility-chip ${outage ? "outage" : ""}">${label}${outage ? " !PWR" : ""}</div>`,
-    iconSize: [64, 18],
-    iconAnchor: [32, -8],
+    html: `<div class="facility-chip ${outage ? "outage" : ""}">${label}${
+      outage ? " (Power out)" : ""
+    }</div>`,
+    iconSize: [72, 18],
+    iconAnchor: [36, -8],
   });
 }
 
@@ -107,17 +103,17 @@ export default function DistrictMap({
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2 className="panel-title">Tactical District Corridor Map</h2>
+        <h2 className="panel-title">District Corridor Map (Schematic, illustrative)</h2>
         <span className="panel-meta">
           {selectedCons
-            ? `TRACKING ${selectedCons.id} → ${selectedCons.destination}`
-            : "CLICK VEHICLE OR CARD TO TRACE CORRIDOR"}
+            ? `Tracing ${selectedCons.id} → ${selectedCons.destination}`
+            : "Hover vehicle for telemetry · Click to select"}
         </span>
       </div>
 
       <MapContainer center={[30.31, 78.84]} zoom={10} scrollWheelZoom={false}>
         <TileLayer
-          attribution="Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ"
+          attribution="Tiles &copy; Esri"
           url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"
         />
 
@@ -145,13 +141,13 @@ export default function DistrictMap({
               }}
             >
               <Tooltip sticky>
-                <strong>{r.id.replace(/_(FWD|REV)$/, "")}</strong>: {r.from_node} ↔{" "}
-                {r.to_node} · {r.distance_km} km ·{" "}
+                <strong>{r.id.replace(/_(FWD|REV)$/, "")} (schematic)</strong>:{" "}
+                {r.from_node} ↔ {r.to_node} · {r.distance_km} km ·{" "}
                 {r.blocked
-                  ? "BLOCKED (WASHOUT)"
+                  ? "Blocked (washout)"
                   : r.delay_multiplier > 1.1
-                  ? `DELAY ${r.delay_multiplier.toFixed(1)}x`
-                  : `Quality ${(r.road_quality * 100).toFixed(0)}%`}
+                  ? `Delay ${r.delay_multiplier.toFixed(1)}x`
+                  : `Quality ${Math.round(r.road_quality * 100)}%`}
               </Tooltip>
             </Polyline>
           );
@@ -163,7 +159,7 @@ export default function DistrictMap({
             pathOptions={{
               color: "#0284c7",
               weight: 6,
-              opacity: 0.88,
+              opacity: 0.9,
             }}
           />
         )}
@@ -174,7 +170,7 @@ export default function DistrictMap({
             <React.Fragment key={n.id}>
               <CircleMarker
                 center={[n.lat, n.lng]}
-                radius={n.type === "depot" ? 9 : n.type === "hub" ? 8 : 6}
+                radius={n.type === "depot" ? 8 : n.type === "hub" ? 7 : 6}
                 pathOptions={{
                   color: hubOutage ? "#dc2626" : "#ffffff",
                   weight: hubOutage ? 3 : 2,
@@ -186,7 +182,7 @@ export default function DistrictMap({
                   <strong>{n.name}</strong> ({n.id})<br />
                   Ambient: {n.ambient_temp_c.toFixed(1)} °C
                   {n.has_cold_store &&
-                    ` · Cold Store: ${n.cold_store_active ? "ACTIVE" : "POWER OUTAGE"}`}
+                    ` · Cold store: ${n.cold_store_active ? "Active" : "Power outage"}`}
                 </Tooltip>
               </CircleMarker>
               <Marker
@@ -206,39 +202,45 @@ export default function DistrictMap({
           const hasNeighbor = (state.vehicles || []).some(
             (other, j) =>
               j !== idx &&
-              Math.abs(other.lat - v.lat) < 0.025 &&
-              Math.abs(other.lng - v.lng) < 0.045
+              Math.abs(other.lat - v.lat) < 0.02 &&
+              Math.abs(other.lng - v.lng) < 0.03
           );
           const [dLat, dLng] = hasNeighbor
             ? CONVOY_OFFSETS[idx % CONVOY_OFFSETS.length]
             : [0, 0];
 
           return (
-            <Marker
+            <CircleMarker
               key={v.id}
-              position={[v.lat + dLat, v.lng + dLng]}
-              icon={createVehicleIcon(v.id, cons.internal_temp, gauge, isSelected)}
+              center={[v.lat + dLat, v.lng + dLng]}
+              radius={isSelected ? 9 : 7}
+              pathOptions={{
+                color: isSelected ? "#0284c7" : "#0f172a",
+                weight: isSelected ? 3.5 : 2,
+                fillColor: GAUGE_COLORS[gauge] || "#16a34a",
+                fillOpacity: 1,
+              }}
               eventHandlers={{
                 click: () => onSelectConsignment(isSelected ? null : cons.id),
               }}
             >
-              <Tooltip direction="top" offset={[0, -10]}>
-                <strong>{cons.id}</strong> ({v.id}) → {cons.destination}<br />
-                Temp: {cons.internal_temp.toFixed(1)} °C · TTE:{" "}
-                {cons.predicted_tte_min.toFixed(0)} min · Status: {v.status}
+              <Tooltip direction="top" offset={[0, -8]}>
+                <strong>{v.id}</strong> · {cons.id} → {cons.destination}<br />
+                Temp: {cons.internal_temp.toFixed(1)} °C · Coolant: {cons.coolant_pct?.toFixed(0)}%<br />
+                Pred. TTE: {cons.predicted_tte_min.toFixed(1)} min · Status: {v.status}
               </Tooltip>
-            </Marker>
+            </CircleMarker>
           );
         })}
       </MapContainer>
 
       <div className="map-legend">
-        <span>■ Depot (#1d4ed8)</span>
-        <span>■ Cold-Store Hub (#6d28d9)</span>
-        <span>■ Health Centre (#0f766e)</span>
-        <span style={{ color: "#0284c7" }}>━━ Active Tracked Route</span>
-        <span style={{ color: "#d97706" }}>━━ Delayed Road</span>
-        <span style={{ color: "#dc2626" }}>--- Blocked Washout</span>
+        <span>Corridors are schematic &amp; illustrative</span>
+        <span>● Depot</span>
+        <span>● Hub</span>
+        <span>● Health Centre</span>
+        <span style={{ color: "#0284c7" }}>━━ Tracked route</span>
+        <span style={{ color: "#dc2626" }}>--- Blocked washout</span>
       </div>
     </div>
   );

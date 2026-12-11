@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+import statistics
 from typing import Any
 
 from coldtwin.config import ColdTwinParams, get_params
@@ -55,6 +57,7 @@ def run_single_episode(
     params: ColdTwinParams | None = None,
     decision_interval_min: float = 10.0,
     collect_trajectory: bool = False,
+    stochastic_reality: bool = True,
 ) -> dict[str, Any]:
     """Run one full episode under a given seed, scenarios, and policy."""
     cfg = params or get_params()
@@ -65,11 +68,19 @@ def run_single_episode(
         if scenarios is not None
         else sample_random_scenarios(seed=seed + 500, network=net)
     )
+    ambient_jitter = (
+        round(random.Random(seed + 7001).uniform(-1.5, 2.5), 2)
+        if stochastic_reality
+        else 0.0
+    )
+    lid_prob = 0.35 if stochastic_reality else 0.25
     sim = ColdTwinSimulation(
         network=net,
         seed=seed,
         params=cfg,
+        lid_open_prob_per_hour=lid_prob,
         scenarios=used_scenarios,
+        ambient_jitter_c=ambient_jitter,
     )
 
     trajectory_samples: list[dict[str, Any]] = []
@@ -168,26 +179,35 @@ def run_batch(
         if collect_trajectory:
             all_rows.extend(ep["trajectory"])
 
-    total_spoilage = sum(int(m["spoilage_events"]) for m in run_metrics)
+    spoilage_vals = [float(m["spoilage_events"]) for m in run_metrics]
+    delay_vals = [float(m["total_delay_min"]) for m in run_metrics]
+    co2_dose_vals = [float(m["co2_per_delivered_dose"]) for m in run_metrics]
+
+    total_spoilage = int(sum(spoilage_vals))
     total_delivered = sum(int(m["delivered_doses"]) for m in run_metrics)
     total_co2 = sum(float(m["total_co2_kg"]) for m in run_metrics)
-    avg_delay = (
-        sum(float(m["total_delay_min"]) for m in run_metrics) / len(run_metrics)
-        if run_metrics
-        else 0.0
-    )
+    mean_spoil = statistics.mean(spoilage_vals) if spoilage_vals else 0.0
+    std_spoil = statistics.stdev(spoilage_vals) if len(spoilage_vals) > 1 else 0.0
+    avg_delay = statistics.mean(delay_vals) if delay_vals else 0.0
+    std_delay = statistics.stdev(delay_vals) if len(delay_vals) > 1 else 0.0
+    mean_co2_dose = statistics.mean(co2_dose_vals) if co2_dose_vals else 0.0
+    std_co2_dose = statistics.stdev(co2_dose_vals) if len(co2_dose_vals) > 1 else 0.0
 
     return {
         "num_runs": num_runs,
         "policy": (policy or BaselinePolicy()).name,
         "summary": {
             "total_spoilage_events": total_spoilage,
-            "mean_spoilage_events": round(total_spoilage / max(1, num_runs), 3),
+            "mean_spoilage_events": round(mean_spoil, 3),
+            "std_spoilage_events": round(std_spoil, 3),
             "total_delivered_doses": total_delivered,
             "mean_delay_min": round(avg_delay, 2),
+            "std_delay_min": round(std_delay, 2),
             "co2_per_delivered_dose": round(
                 total_co2 / total_delivered if total_delivered > 0 else total_co2, 5
             ),
+            "mean_co2_per_delivered_dose": round(mean_co2_dose, 5),
+            "std_co2_per_delivered_dose": round(std_co2_dose, 5),
         },
         "runs": run_metrics,
         "trajectory": all_rows,

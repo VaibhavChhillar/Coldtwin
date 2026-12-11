@@ -15,7 +15,7 @@ export default function AgentPanel({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // clipboard blocked in non-HTTPS contexts
+      // clipboard blocked
     }
   };
 
@@ -24,47 +24,39 @@ export default function AgentPanel({
       <div className="panel-head">
         <h2 className="panel-title">
           {role === "field"
-            ? "Field Dispatch Brief (Read-Only)"
-            : "Operations Narrator & Field Dispatch"}
+            ? "Field dispatch brief (Read-only)"
+            : "District manager brief & field message"}
         </h2>
         <div style={{ display: "flex", gap: 6 }}>
           {agentOutput?.field_message && (
             <button className="btn-neutral" onClick={handleCopy}>
-              {copied ? "Copied" : "Copy SMS"}
+              {copied ? "Copied" : "Copy message"}
             </button>
           )}
           <button className="btn-primary" disabled={loading} onClick={onExplain}>
-            {loading ? "Drafting..." : "Explain & Draft"}
+            {loading ? "Drafting..." : "Explain & draft"}
           </button>
         </div>
       </div>
 
       <div className="panel-body">
         <div className="agent-box">
-          <div
-            className="mono"
-            style={{ fontSize: 10.5, color: "#94a3b8", textTransform: "uppercase", fontWeight: 700 }}
-          >
-            Situation Brief (Strictly Twin-Grounded Numbers)
-          </div>
-          <p style={{ margin: "5px 0 10px 0", fontSize: 12.5, lineHeight: 1.5 }}>
+          <div className="agent-sublabel">Plain-language situation summary</div>
+          <p className="agent-explanation">
             {agentOutput?.explanation ||
-              "Click 'Explain & Draft' to generate a plain-language operational summary and field-team message from live twin numbers."}
+              "Click 'Explain & draft' to summarize the current twin status and draft a field message using only live twin numbers."}
           </p>
 
-          <div
-            className="mono"
-            style={{ fontSize: 10.5, color: "#7dd3fc", textTransform: "uppercase", fontWeight: 700 }}
-          >
-            Field Team Dispatch Message
+          <div className="agent-sublabel" style={{ color: "#7dd3fc" }}>
+            Draft field-team message
           </div>
           <div className="field-msg">
-            {agentOutput?.field_message || "No field dispatch message drafted yet."}
+            {agentOutput?.field_message || "No field message drafted yet."}
           </div>
 
           {agentOutput?.source && (
-            <div className="mono" style={{ marginTop: 7, fontSize: 10.5, color: "#94a3b8" }}>
-              SOURCE: {agentOutput.source}
+            <div className="agent-source">
+              Source: {agentOutput.source}
               {agentOutput.model ? ` (${agentOutput.model})` : ""}
             </div>
           )}

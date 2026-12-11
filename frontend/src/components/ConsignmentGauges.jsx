@@ -21,8 +21,8 @@ export default function ConsignmentGauges({
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2 className="panel-title">Cold-Box Telemetry &amp; Hold Margins (2–8 °C)</h2>
-        <span className="panel-meta">EXCURSION &gt; 8.0 °C · CLICK CARD TO TRACE</span>
+        <h2 className="panel-title">Consignment Hold &amp; Coolant Gauges (2–8 °C)</h2>
+        <span className="panel-meta">Click card to inspect &amp; project</span>
       </div>
 
       <div className="panel-body">
@@ -35,10 +35,11 @@ export default function ConsignmentGauges({
               Math.min(100, (c.remaining_hold_min / 240.0) * 100)
             );
             const coolantPct =
-              c.coolant_capacity > 0
+              c.coolant_pct != null
+                ? c.coolant_pct
+                : c.coolant_capacity > 0
                 ? Math.max(0, Math.min(100, (c.coolant_remaining / c.coolant_capacity) * 100))
                 : 0;
-            // Position temp on a 0..10 C visual band (2..8 C is green zone).
             const tempMarkerPct = Math.max(
               3,
               Math.min(97, (c.internal_temp / 10.0) * 100)
@@ -52,12 +53,18 @@ export default function ConsignmentGauges({
 
             const statusLabel =
               c.status === "delivered"
-                ? "DELIVERED"
+                ? "Delivered"
                 : c.status === "at_hub_cold_store"
-                ? "HUB STORE"
+                ? "Hub store"
                 : c.spoiled
-                ? "SPOILED"
-                : c.gauge_status.toUpperCase();
+                ? "Spoiled"
+                : c.gauge_status === "red"
+                ? "At risk"
+                : c.gauge_status === "amber"
+                ? "Caution"
+                : "On track";
+
+            const coolantDepleted = coolantPct <= 0.1 && c.status === "in_transit";
 
             return (
               <div
@@ -65,15 +72,8 @@ export default function ConsignmentGauges({
                 onClick={() => onSelectConsignment(isSelected ? null : c.id)}
                 className={`gauge-card status-${c.gauge_status} ${isSelected ? "selected" : ""}`}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <strong className="mono" style={{ fontSize: 13 }}>
+                <div className="gauge-card-top">
+                  <strong className="num">
                     {c.id} → {c.destination}
                   </strong>
                   <span className={`status-badge badge-${c.gauge_status}`}>
@@ -81,27 +81,21 @@ export default function ConsignmentGauges({
                   </span>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: 12.5,
-                    marginTop: 5,
-                    fontWeight: 700,
-                  }}
-                >
-                  <span className="mono">
-                    {c.internal_temp.toFixed(1)} °C{" "}
-                    <span style={{ color: "#64748b", fontWeight: 500 }}>
-                      (Amb {c.ambient_temp_c.toFixed(0)}°)
-                    </span>
+                <div className="gauge-temp-row">
+                  <span className="num" style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                    {c.internal_temp.toFixed(1)} °C
                   </span>
-                  <span className="mono">{c.doses} doses</span>
+                  <span className="muted-inline num" style={{ whiteSpace: "nowrap" }}>
+                    Amb {c.ambient_temp_c.toFixed(1)}°
+                  </span>
+                  <span className="num" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                    {c.doses} doses
+                  </span>
                 </div>
 
                 <div
                   className="temp-band-track"
-                  title={`Internal temp ${c.internal_temp.toFixed(1)} °C (Safe band 2–8 °C)`}
+                  title={`Box ${c.internal_temp.toFixed(1)} °C (Safe range 2–8 °C)`}
                 >
                   <div
                     className="temp-band-marker"
@@ -109,7 +103,7 @@ export default function ConsignmentGauges({
                   />
                 </div>
 
-                <div className="hold-track" title="Remaining Hold Horizon (240m scale)">
+                <div className="hold-track" title="Remaining hold horizon (240m scale)">
                   <div
                     className="hold-fill"
                     style={{
@@ -119,42 +113,62 @@ export default function ConsignmentGauges({
                   />
                 </div>
 
-                <div
-                  className="mono"
-                  style={{ fontSize: 11, color: "#334155", display: "grid", gap: 2 }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>TTE: <strong>{c.predicted_tte_min.toFixed(0)}m</strong></span>
-                    <span>Coolant: {coolantPct.toFixed(0)}%</span>
-                    <span>Lids: {c.lid_open_events}</span>
+                <div className="gauge-metrics">
+                  <div>
+                    <span>Pred. TTE: </span>
+                    <strong className="num">{c.predicted_tte_min.toFixed(1)}m</strong>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Rem ETA: {remEta.toFixed(0)}m</span>
-                    <span
-                      style={{
-                        fontWeight: 800,
-                        color:
-                          c.status === "delivered" || c.status === "at_hub_cold_store"
-                            ? "#15803d"
-                            : marginMin < 0
-                            ? "#dc2626"
-                            : marginMin < 30
-                            ? "#b45309"
-                            : "#15803d",
-                      }}
+                  <div>
+                    <span>Coolant: </span>
+                    <strong
+                      className="num"
+                      style={{ color: coolantDepleted ? "#b91c1c" : "inherit" }}
                     >
-                      {c.status === "delivered"
-                        ? "SAFE ARRIVED"
-                        : c.status === "at_hub_cold_store"
-                        ? "BANKED AT HUB"
-                        : `Margin: ${marginMin >= 0 ? "+" : ""}${marginMin.toFixed(0)}m`}
-                    </span>
+                      {coolantPct.toFixed(0)}%
+                    </strong>
                   </div>
                 </div>
 
+                <div className="gauge-metrics">
+                  <div>
+                    <span>Lids: </span>
+                    <span className="num">{c.lid_open_events}</span>
+                    <span> · ETA: </span>
+                    <span className="num">{remEta.toFixed(0)}m</span>
+                  </div>
+                  <div
+                    className="num"
+                    style={{
+                      fontWeight: 700,
+                      color:
+                        c.status === "delivered" || c.status === "at_hub_cold_store"
+                          ? "#15803d"
+                          : c.spoiled || marginMin < 0
+                          ? "#b91c1c"
+                          : marginMin < 30
+                          ? "#b45309"
+                          : "#15803d",
+                    }}
+                  >
+                    {c.status === "delivered"
+                      ? "Arrived"
+                      : c.status === "at_hub_cold_store"
+                      ? "At hub"
+                      : c.spoiled
+                      ? ">8 °C spoiled"
+                      : `Margin ${marginMin >= 0 ? "+" : ""}${marginMin.toFixed(0)}m`}
+                  </div>
+                </div>
+
+                {coolantDepleted && (
+                  <div className="depleted-note">
+                    Coolant depleted — warming toward ambient
+                  </div>
+                )}
+
                 {veh && (
                   <div className="route-breadcrumb" title={veh.route_plan.join(" → ")}>
-                    {veh.id}: {veh.route_plan.join(" → ")}
+                    {veh.route_plan.join(" → ")}
                   </div>
                 )}
               </div>
