@@ -57,9 +57,8 @@ python run.py
 ```
 *(Or on Windows: `.\run.ps1` or `run.bat`)*
 
-- **Frontend UI**: `http://127.0.0.1:5173`
-- **Backend API & Docs**: `http://127.0.0.1:8000/docs`
-- **Live Stream**: `ws://127.0.0.1:8000/ws`
+- **LIVE URL**: `https://below-eight-coldtwin.onrender.com/`
+
 
 ---
 
