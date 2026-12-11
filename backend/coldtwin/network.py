@@ -20,9 +20,121 @@ from coldtwin.models import (
 )
 
 COORDINATES_NOTE = (
-    "ILLUSTRATIVE COORDINATES ONLY: Fictional hilly rural district in North India "
-    "(Nandpur District). Not real facility locations."
+    "ILLUSTRATIVE COORDINATES ONLY: Fictional/schematic regional corridors across India. "
+    "Not real facility locations."
 )
+
+# Pan-India regional presets (each preserves 1 depot, 2 hubs, 5 health centres).
+INDIA_REGIONS: dict[str, dict[str, object]] = {
+    "north_garhwal": {
+        "id": "north_garhwal",
+        "label": "North · Nandpur Hills (Uttarakhand)",
+        "lat_offset": 0.0,
+        "lng_offset": 0.0,
+        "ambient_offset_c": 0.0,
+        "center": [30.31, 78.84],
+        "names": {
+            "DEPOT_01": "Nandpur District Vaccine Depot",
+            "HUB_01": "Kirtinagar Block Hub",
+            "HUB_02": "Chandrabadni Ridge Hub",
+            "PHC_01": "Jakholi Health Centre",
+            "PHC_02": "Bhatwari Mountain PHC",
+            "PHC_03": "Ghansali Valley PHC",
+            "PHC_04": "Pokhari Ridge PHC",
+            "PHC_05": "Ukhimath High-Pass PHC",
+        },
+    },
+    "west_kutch": {
+        "id": "west_kutch",
+        "label": "West · Bhuj-Kutch Corridor (Gujarat)",
+        "lat_offset": 23.242 - 30.145,
+        "lng_offset": 69.667 - 78.605,
+        "ambient_offset_c": 6.0,
+        "center": [23.41, 69.90],
+        "names": {
+            "DEPOT_01": "Bhuj District Vaccine Depot",
+            "HUB_01": "Nakhatrana Block Hub",
+            "HUB_02": "Bhachau Corridor Hub",
+            "PHC_01": "Lakhpat Border PHC",
+            "PHC_02": "Naliya Arid PHC",
+            "PHC_03": "Mandvi Coastal PHC",
+            "PHC_04": "Rapar Rann PHC",
+            "PHC_05": "Dholavira Island PHC",
+        },
+    },
+    "south_wayanad": {
+        "id": "south_wayanad",
+        "label": "South · Wayanad Ghats (Kerala)",
+        "lat_offset": 11.685 - 30.145,
+        "lng_offset": 76.132 - 78.605,
+        "ambient_offset_c": -1.0,
+        "center": [11.85, 76.37],
+        "names": {
+            "DEPOT_01": "Kalpetta District Depot",
+            "HUB_01": "Mananthavady Ghats Hub",
+            "HUB_02": "Sulthan Bathery Hub",
+            "PHC_01": "Vellamunda Highland PHC",
+            "PHC_02": "Thirunelly Forest PHC",
+            "PHC_03": "Pulpally Valley PHC",
+            "PHC_04": "Meppadi Ridge PHC",
+            "PHC_05": "Noolpuzha Tribal PHC",
+        },
+    },
+    "east_kalahandi": {
+        "id": "east_kalahandi",
+        "label": "East · Kalahandi Plateau (Odisha)",
+        "lat_offset": 19.914 - 30.145,
+        "lng_offset": 83.165 - 78.605,
+        "ambient_offset_c": 4.0,
+        "center": [20.08, 83.40],
+        "names": {
+            "DEPOT_01": "Bhawanipatna District Depot",
+            "HUB_01": "Junagarh Block Hub",
+            "HUB_02": "Thuamul Rampur Hub",
+            "PHC_01": "Dharamgarh Valley PHC",
+            "PHC_02": "Lanjigarh Hill PHC",
+            "PHC_03": "Madanpur Rampur PHC",
+            "PHC_04": "Kashipur Ridge PHC",
+            "PHC_05": "Narainpur Plateau PHC",
+        },
+    },
+    "central_bastar": {
+        "id": "central_bastar",
+        "label": "Central · Bastar Corridor (Chhattisgarh)",
+        "lat_offset": 19.078 - 30.145,
+        "lng_offset": 82.021 - 78.605,
+        "ambient_offset_c": 2.5,
+        "center": [19.24, 82.26],
+        "names": {
+            "DEPOT_01": "Jagdalpur District Depot",
+            "HUB_01": "Kondagaon Block Hub",
+            "HUB_02": "Dantewada Ridge Hub",
+            "PHC_01": "Narayanpur Forest PHC",
+            "PHC_02": "Chitrakote Falls PHC",
+            "PHC_03": "Bijapur Plateau PHC",
+            "PHC_04": "Sukma Valley PHC",
+            "PHC_05": "Konta Last-Mile PHC",
+        },
+    },
+    "ne_tawang": {
+        "id": "ne_tawang",
+        "label": "Northeast · Tawang Pass (Arunachal)",
+        "lat_offset": 27.265 - 30.145,
+        "lng_offset": 92.415 - 78.605,
+        "ambient_offset_c": -7.0,
+        "center": [27.43, 92.65],
+        "names": {
+            "DEPOT_01": "Bomdila District Depot",
+            "HUB_01": "Dirang Valley Hub",
+            "HUB_02": "Sela Ridge Cold Hub",
+            "PHC_01": "Kalaktang Hill PHC",
+            "PHC_02": "Lumla Mountain PHC",
+            "PHC_03": "Jang Waterfall PHC",
+            "PHC_04": "Zemithang Border PHC",
+            "PHC_05": "Tawang High-Pass PHC",
+        },
+    },
+}
 
 # Undirected road segments: (route_code, node_a, node_b, distance_km, road_quality, base_speed_kmh)
 _BASE_ROADS: list[tuple[str, str, str, float, float, float]] = [
@@ -41,87 +153,95 @@ _BASE_ROADS: list[tuple[str, str, str, float, float, float]] = [
 ]
 
 
-def _build_nodes(ambient_base_c: float) -> list[Node]:
+def _build_nodes(
+    ambient_base_c: float, region_id: str = "north_garhwal"
+) -> list[Node]:
+    region = INDIA_REGIONS.get(region_id, INDIA_REGIONS["north_garhwal"])
+    d_lat = float(region["lat_offset"])  # type: ignore[arg-type]
+    d_lng = float(region["lng_offset"])  # type: ignore[arg-type]
+    amb = ambient_base_c + float(region["ambient_offset_c"])  # type: ignore[arg-type]
+    names: dict[str, str] = region["names"]  # type: ignore[assignment]
+
     return [
         Node(
             id="DEPOT_01",
-            name="Nandpur District Vaccine Depot",
+            name=names["DEPOT_01"],
             type="depot",
-            lat=30.145,
-            lng=78.605,
+            lat=round(30.145 + d_lat, 4),
+            lng=round(78.605 + d_lng, 4),
             has_cold_store=True,
             cold_store_active=True,
-            ambient_temp_c=ambient_base_c,
+            ambient_temp_c=amb,
         ),
         Node(
             id="HUB_01",
-            name="Kirtinagar Block Hub",
+            name=names["HUB_01"],
             type="hub",
-            lat=30.235,
-            lng=78.735,
+            lat=round(30.235 + d_lat, 4),
+            lng=round(78.735 + d_lng, 4),
             has_cold_store=True,
             cold_store_active=True,
-            ambient_temp_c=ambient_base_c,
+            ambient_temp_c=amb,
         ),
         Node(
             id="HUB_02",
-            name="Chandrabadni Ridge Hub",
+            name=names["HUB_02"],
             type="hub",
-            lat=30.290,
-            lng=78.905,
+            lat=round(30.290 + d_lat, 4),
+            lng=round(78.905 + d_lng, 4),
             has_cold_store=True,
             cold_store_active=True,
-            ambient_temp_c=ambient_base_c - 0.5,
+            ambient_temp_c=amb - 0.5,
         ),
         Node(
             id="PHC_01",
-            name="Jakholi Health Centre",
+            name=names["PHC_01"],
             type="health_centre",
-            lat=30.340,
-            lng=78.685,
+            lat=round(30.340 + d_lat, 4),
+            lng=round(78.685 + d_lng, 4),
             has_cold_store=False,
             cold_store_active=False,
-            ambient_temp_c=ambient_base_c - 0.5,
+            ambient_temp_c=amb - 0.5,
         ),
         Node(
             id="PHC_02",
-            name="Bhatwari Mountain PHC",
+            name=names["PHC_02"],
             type="health_centre",
-            lat=30.380,
-            lng=78.820,
+            lat=round(30.380 + d_lat, 4),
+            lng=round(78.820 + d_lng, 4),
             has_cold_store=False,
             cold_store_active=False,
-            ambient_temp_c=ambient_base_c - 1.0,
+            ambient_temp_c=amb - 1.0,
         ),
         Node(
             id="PHC_03",
-            name="Ghansali Valley PHC",
+            name=names["PHC_03"],
             type="health_centre",
-            lat=30.425,
-            lng=78.965,
+            lat=round(30.425 + d_lat, 4),
+            lng=round(78.965 + d_lng, 4),
             has_cold_store=False,
             cold_store_active=False,
-            ambient_temp_c=ambient_base_c,
+            ambient_temp_c=amb,
         ),
         Node(
             id="PHC_04",
-            name="Pokhari Ridge PHC",
+            name=names["PHC_04"],
             type="health_centre",
-            lat=30.315,
-            lng=79.045,
+            lat=round(30.315 + d_lat, 4),
+            lng=round(79.045 + d_lng, 4),
             has_cold_store=False,
             cold_store_active=False,
-            ambient_temp_c=ambient_base_c - 0.5,
+            ambient_temp_c=amb - 0.5,
         ),
         Node(
             id="PHC_05",
-            name="Ukhimath High-Pass PHC",
+            name=names["PHC_05"],
             type="health_centre",
-            lat=30.455,
-            lng=79.090,
+            lat=round(30.455 + d_lat, 4),
+            lng=round(79.090 + d_lng, 4),
             has_cold_store=False,
             cold_store_active=False,
-            ambient_temp_c=ambient_base_c - 1.5,
+            ambient_temp_c=amb - 1.5,
         ),
     ]
 
@@ -196,13 +316,15 @@ def shortest_route_plan(
 def build_seeded_network(
     seed: int | None = None,
     params: ColdTwinParams | None = None,
+    region_id: str = "north_garhwal",
 ) -> DistrictNetwork:
     """Create a deterministic seeded district network with 1 depot, 2 hubs, 5 PHCs."""
     cfg = params or get_params()
     used_seed = cfg.simulation.seed if seed is None else seed
     rng = random.Random(used_seed)
 
-    nodes = _build_nodes(cfg.simulation.ambient_base_c)
+    region = INDIA_REGIONS.get(region_id, INDIA_REGIONS["north_garhwal"])
+    nodes = _build_nodes(cfg.simulation.ambient_base_c, region_id=region_id)
     routes = _build_routes()
 
     phc_nodes = [n for n in nodes if n.type == "health_centre"]
@@ -264,7 +386,7 @@ def build_seeded_network(
         )
 
     return DistrictNetwork(
-        district_name="Nandpur District (North India Hill Prototype)",
+        district_name=str(region["label"]),
         coordinates_note=COORDINATES_NOTE,
         seed=used_seed,
         nodes=nodes,

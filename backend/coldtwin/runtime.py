@@ -11,6 +11,7 @@ from coldtwin.batch import _remaining_route_metrics
 from coldtwin.config import PROJECT_ROOT, ColdTwinParams, get_params
 from coldtwin.data_provider import SyntheticProvider
 from coldtwin.models import Scenario
+from coldtwin.network import INDIA_REGIONS, build_seeded_network
 from coldtwin.optimiser import recommend_actions
 from coldtwin.predictor import TimeToExcursionPredictor
 from coldtwin.simulation import ColdTwinSimulation, vehicle_ambient
@@ -63,6 +64,7 @@ class TwinRuntime:
         self.speed_multiplier: float = 2.0
         self.demo_mode: bool = False
         self.demo_disruption_triggered: bool = False
+        self.region_id: str = "north_garhwal"
         self._scenario_counter: int = 0
         self._history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY_POINTS)
         self._pending_history_deltas: list[dict[str, Any]] = []
@@ -76,13 +78,37 @@ class TwinRuntime:
     def _create_sim(
         self, seed: int, lid_open_prob: float = 0.2
     ) -> ColdTwinSimulation:
-        net = self.provider.get_network(seed=seed)
+        if self.region_id == "north_garhwal":
+            net = self.provider.get_network(seed=seed)
+        else:
+            net = build_seeded_network(
+                seed=seed, params=self.params, region_id=self.region_id
+            )
         return ColdTwinSimulation(
             network=net,
             seed=seed,
             params=self.params,
             lid_open_prob_per_hour=lid_open_prob,
         )
+
+    def set_region(self, region_id: str) -> dict[str, Any]:
+        """Switch active Indian regional corridor and reset simulation cleanly."""
+        with self.lock:
+            if region_id not in INDIA_REGIONS:
+                raise ValueError(f"Unknown region_id: {region_id}")
+            self.region_id = region_id
+            return self.reset(seed=self.params.simulation.seed, demo_mode=False)
+
+    def list_regions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": rid,
+                "label": cfg["label"],
+                "center": cfg["center"],
+                "ambient_offset_c": cfg["ambient_offset_c"],
+            }
+            for rid, cfg in INDIA_REGIONS.items()
+        ]
 
     def _record_history_point(self) -> None:
         t = round(float(self.sim.env.now), 1)
@@ -458,6 +484,8 @@ class TwinRuntime:
 
             total_doses = sum(c.doses for c in self.sim.network.consignments)
             payload: dict[str, Any] = {
+                "region_id": self.region_id,
+                "india_regions": self.list_regions(),
                 "district_name": self.sim.network.district_name,
                 "coordinates_note": self.sim.network.coordinates_note,
                 "is_simulated": self.provider.is_simulated,

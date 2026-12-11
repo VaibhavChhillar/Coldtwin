@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import {
   CircleMarker,
@@ -7,6 +7,7 @@ import {
   Polyline,
   TileLayer,
   Tooltip,
+  useMap,
 } from "react-leaflet";
 
 const TILE_LAYERS = {
@@ -26,6 +27,13 @@ const TILE_LAYERS = {
     attr: "Imagery &copy; Esri",
   },
 };
+
+const INDIA_BOUNDS = [
+  [9.5, 68.5],
+  [32.5, 94.5],
+];
+const INDIA_CENTER = [21.5, 81.0];
+const INDIA_ZOOM = 4;
 
 const NODE_COLORS = {
   depot: "#2563eb",
@@ -69,13 +77,46 @@ function createFacilityLabelIcon(label, outage) {
   });
 }
 
+function MapViewportController({ viewTarget, mapRef }) {
+  const map = useMap();
+  useEffect(() => {
+    mapRef.current = map;
+  }, [map, mapRef]);
+
+  useEffect(() => {
+    if (!viewTarget) return;
+    if (viewTarget.bounds) {
+      map.fitBounds(viewTarget.bounds, { padding: [14, 14], animate: true });
+    } else if (viewTarget.center) {
+      map.setView(viewTarget.center, viewTarget.zoom, { animate: true });
+    }
+  }, [map, viewTarget]);
+
+  return null;
+}
+
 export default function DistrictMap({
   state,
   selectedConsId,
   onSelectConsignment,
+  onSwitchRegion,
 }) {
   const [layerKey, setLayerKey] = useState("topo");
+  const [scopeMode, setScopeMode] = useState("india"); // india | corridor
   const activeLayer = TILE_LAYERS[layerKey] || TILE_LAYERS.topo;
+  const mapRef = React.useRef(null);
+
+  const regions = state.india_regions || [];
+  const activeRegion =
+    regions.find((r) => r.id === state.region_id) ||
+    regions[0] || { center: [30.31, 78.84] };
+
+  const viewTarget = useMemo(() => {
+    if (scopeMode === "india") {
+      return { bounds: INDIA_BOUNDS };
+    }
+    return { center: activeRegion.center || [30.31, 78.84], zoom: 10 };
+  }, [scopeMode, activeRegion]);
 
   const nodesById = useMemo(() => {
     const map = {};
@@ -124,16 +165,72 @@ export default function DistrictMap({
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2 className="panel-title">Live Shipment Tracking (Schematic, illustrative)</h2>
-        <span className="panel-meta">
-          {selectedCons
-            ? `Tracing ${selectedCons.id} → ${selectedCons.destination}`
-            : "Hover vehicle for telemetry · Click to select"}
-        </span>
+        <div>
+          <h2 className="panel-title">
+            All-India Cold-Chain Tracking (Schematic, illustrative)
+          </h2>
+          <span className="panel-meta">
+            {selectedCons
+              ? `Tracing ${selectedCons.id} → ${selectedCons.destination}`
+              : "Click any India region pin to focus, or hover vehicles for telemetry"}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          <select
+            aria-label="Select Indian region"
+            value={state.region_id || "north_garhwal"}
+            onChange={(e) => {
+              onSwitchRegion(e.target.value);
+              setScopeMode("corridor");
+            }}
+          >
+            {regions.map((reg) => (
+              <option key={reg.id} value={reg.id}>
+                {reg.label}
+              </option>
+            ))}
+          </select>
+
+          <div className="role-switch" title="Map zoom scope">
+            <button
+              className={`role-btn ${scopeMode === "india" ? "active" : ""}`}
+              onClick={() => setScopeMode("india")}
+            >
+              All India
+            </button>
+            <button
+              className={`role-btn ${scopeMode === "corridor" ? "active" : ""}`}
+              onClick={() => setScopeMode("corridor")}
+            >
+              Active District
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="map-stage">
-        {/* Cloud Logistics style Map / Topo / Satellite switcher */}
+        {/* Custom + / - zoom buttons */}
+        <div className="map-zoom-controls">
+          <button
+            className="zoom-btn"
+            aria-label="Zoom in"
+            title="Zoom in (+)"
+            onClick={() => mapRef.current?.zoomIn()}
+          >
+            +
+          </button>
+          <button
+            className="zoom-btn"
+            aria-label="Zoom out"
+            title="Zoom out (-)"
+            onClick={() => mapRef.current?.zoomOut()}
+          >
+            −
+          </button>
+        </div>
+
+        {/* Topo / Map / Satellite switcher */}
         <div className="map-layer-switch">
           {Object.entries(TILE_LAYERS).map(([key, cfg]) => (
             <button
@@ -146,43 +243,47 @@ export default function DistrictMap({
           ))}
         </div>
 
-        {/* Cloud Logistics style floating legend card */}
-        <div className="map-floating-legend">
-          <div style={{ fontWeight: 700, marginBottom: 2, color: "#f8fafc" }}>
-            Stops &amp; State
-          </div>
-          <div className="legend-row">
-            <span className="legend-dot" style={{ background: NODE_COLORS.depot }} />
-            <span>Depot</span>
-          </div>
-          <div className="legend-row">
-            <span className="legend-dot" style={{ background: NODE_COLORS.hub }} />
-            <span>Cold-store hub</span>
-          </div>
-          <div className="legend-row">
-            <span className="legend-dot" style={{ background: NODE_COLORS.health_centre }} />
-            <span>Health centre</span>
-          </div>
-          <div className="legend-row">
-            <span className="legend-dot" style={{ background: GAUGE_COLORS.green }} />
-            <span>On track / Safe</span>
-          </div>
-          <div className="legend-row">
-            <span className="legend-dot" style={{ background: GAUGE_COLORS.red }} />
-            <span>At risk / Excursion</span>
-          </div>
-          <div className="legend-row">
-            <span style={{ color: "#38bdf8", fontWeight: 800 }}>━━</span>
-            <span>Tracked route</span>
-          </div>
-          <div className="legend-row">
-            <span style={{ color: "#ef4444", fontWeight: 800 }}>---</span>
-            <span>Blocked road</span>
-          </div>
-        </div>
-
-        <MapContainer center={[30.31, 78.84]} zoom={10} scrollWheelZoom={false}>
+        <MapContainer
+          center={INDIA_CENTER}
+          zoom={INDIA_ZOOM}
+          zoomControl={false}
+          scrollWheelZoom={true}
+        >
+          <MapViewportController viewTarget={viewTarget} mapRef={mapRef} />
           <TileLayer key={layerKey} attribution={activeLayer.attr} url={activeLayer.url} />
+
+          {/* Pan-India regional hub markers */}
+          {regions.map((reg) => {
+            const isActive = reg.id === state.region_id;
+            if (isActive && scopeMode === "corridor") return null;
+            return (
+              <CircleMarker
+                key={reg.id}
+                center={reg.center}
+                radius={isActive ? 11 : 8}
+                pathOptions={{
+                  color: isActive ? "#38bdf8" : "#f8fafc",
+                  weight: isActive ? 3 : 2,
+                  fillColor: isActive ? "#2563eb" : "#0ea5e9",
+                  fillOpacity: 0.9,
+                }}
+                eventHandlers={{
+                  click: () => {
+                    onSwitchRegion(reg.id);
+                    setScopeMode("corridor");
+                  },
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -6]}>
+                  <strong>{reg.label}</strong>
+                  <br />
+                  {isActive
+                    ? "Active simulated corridor (click to zoom)"
+                    : "Click to deploy twin to this region"}
+                </Tooltip>
+              </CircleMarker>
+            );
+          })}
 
           {roadPairs.map((r) => {
             const a = nodesById[r.from_node];
@@ -252,11 +353,13 @@ export default function DistrictMap({
                       ` · Cold store: ${n.cold_store_active ? "Active" : "Power outage"}`}
                   </Tooltip>
                 </CircleMarker>
-                <Marker
-                  position={[n.lat, n.lng]}
-                  icon={createFacilityLabelIcon(NODE_SHORT[n.id] || n.id, hubOutage)}
-                  interactive={false}
-                />
+                {scopeMode === "corridor" && (
+                  <Marker
+                    position={[n.lat, n.lng]}
+                    icon={createFacilityLabelIcon(NODE_SHORT[n.id] || n.id, hubOutage)}
+                    interactive={false}
+                  />
+                )}
               </React.Fragment>
             );
           })}
@@ -301,6 +404,43 @@ export default function DistrictMap({
             );
           })}
         </MapContainer>
+      </div>
+
+      {/* Horizontal Stops & State Strip Below the Map */}
+      <div className="stops-horizontal-strip">
+        <span className="strip-label">Stops &amp; State:</span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: NODE_COLORS.depot }} />
+          <span>Depot</span>
+        </span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: NODE_COLORS.hub }} />
+          <span>Cold-store hub</span>
+        </span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: NODE_COLORS.health_centre }} />
+          <span>Health centre</span>
+        </span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: GAUGE_COLORS.green }} />
+          <span>On track</span>
+        </span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: GAUGE_COLORS.amber }} />
+          <span>Caution</span>
+        </span>
+        <span className="legend-row">
+          <span className="legend-dot" style={{ background: GAUGE_COLORS.red }} />
+          <span>At risk / Excursion</span>
+        </span>
+        <span className="legend-row">
+          <span style={{ color: "#38bdf8", fontWeight: 800 }}>━━</span>
+          <span>Tracked route</span>
+        </span>
+        <span className="legend-row">
+          <span style={{ color: "#ef4444", fontWeight: 800 }}>---</span>
+          <span>Blocked road</span>
+        </span>
       </div>
 
       <div className="map-footer-bar">

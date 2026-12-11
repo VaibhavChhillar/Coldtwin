@@ -82,6 +82,10 @@ class AgentExplainRequest(BaseModel):
     consignment_id: str | None = None
 
 
+class RegionRequest(BaseModel):
+    region_id: str
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "is_simulated": True}
@@ -95,6 +99,16 @@ def get_network() -> dict[str, Any]:
 @app.get("/predictions")
 def get_predictions() -> dict[str, Any]:
     return runtime.get_predictions()
+
+
+@app.get("/regions")
+def get_regions() -> dict[str, Any]:
+    return {"active_region_id": runtime.region_id, "regions": runtime.list_regions()}
+
+
+@app.post("/region")
+def post_region(req: RegionRequest) -> dict[str, Any]:
+    return runtime.set_region(req.region_id)
 
 
 @app.post("/scenario")

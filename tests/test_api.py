@@ -122,3 +122,19 @@ def test_scenario_injection_control_and_websocket() -> None:
         assert "history" not in msg
         assert "history_delta" in msg
         assert "disruption_markers" in msg
+
+
+def test_india_regions_switch() -> None:
+    reg_res = client.get("/regions")
+    assert reg_res.status_code == 200
+    regions = reg_res.json()["regions"]
+    assert len(regions) >= 5
+
+    sw_res = client.post("/region", json={"region_id": "west_kutch"})
+    assert sw_res.status_code == 200
+    body = sw_res.json()
+    assert body["region_id"] == "west_kutch"
+    assert "Kutch" in body["district_name"]
+    assert len(body["nodes"]) == 8
+    # Reset back to default region
+    client.post("/region", json={"region_id": "north_garhwal"})

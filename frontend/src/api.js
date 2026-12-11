@@ -16,6 +16,13 @@ export function getNetwork() {
   return request("/network");
 }
 
+export function switchRegion(regionId) {
+  return request("/region", {
+    method: "POST",
+    body: JSON.stringify({ region_id: regionId }),
+  });
+}
+
 export function getRecommendations() {
   return request("/recommendations");
 }

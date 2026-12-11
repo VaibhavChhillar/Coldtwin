@@ -10,9 +10,12 @@ import {
   resetDemo,
   runWhatIf,
   startDemo,
+  switchRegion,
   triggerDemoDisruption,
 } from "./api";
 import AgentPanel from "./components/AgentPanel";
+import AuthModal from "./components/AuthModal";
+import BrandLogo from "./components/BrandLogo";
 import ConsignmentGauges from "./components/ConsignmentGauges";
 import DecisionCard from "./components/DecisionCard";
 import DistrictMap from "./components/DistrictMap";
@@ -75,6 +78,15 @@ export default function App() {
   const [state, setState] = useState(null);
   const [history, setHistory] = useState([]);
   const [role, setRole] = useState("manager"); // Demo role switch (no real auth)
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("coldtwin_demo_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authOpen, setAuthOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("overview"); // overview | map | decision | results
   const [presentation, setPresentation] = useState(false);
   const [selectedConsId, setSelectedConsId] = useState(null);
@@ -210,6 +222,36 @@ export default function App() {
       applyServerState(await resetDemo());
     });
 
+  const handleSwitchRegion = (regionId) =>
+    wrapAction(async () => {
+      setWhatIfResult(null);
+      setAgentOutput(null);
+      setRecommendations([]);
+      setBaselineTrajectories({});
+      setUnrecoverableNotice(null);
+      setSelectedConsId(null);
+      applyServerState(await switchRegion(regionId));
+    });
+
+  const handleAuthenticate = (user) => {
+    setAuthUser(user);
+    setRole(user.role || "manager");
+    try {
+      localStorage.setItem("coldtwin_demo_user", JSON.stringify(user));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleSignOut = () => {
+    setAuthUser(null);
+    try {
+      localStorage.removeItem("coldtwin_demo_user");
+    } catch {
+      // ignore
+    }
+  };
+
   const handleInjectScenario = (payload) =>
     wrapAction(async () => {
       const next = await injectScenario(payload);
@@ -293,7 +335,7 @@ export default function App() {
       <aside className="sidebar">
         <div>
           <div className="sidebar-brand">
-            <div className="brand-mark">2–8°</div>
+            <BrandLogo size={36} />
             <div>
               <div className="brand-title">Below Eight</div>
               <div className="brand-sub">ColdTwin Control</div>
@@ -407,6 +449,26 @@ export default function App() {
             <button className="btn-neutral" disabled={busy} onClick={handleReset}>
               Reset
             </button>
+            {authUser ? (
+              <button
+                className="user-pill"
+                onClick={handleSignOut}
+                title="Click to sign out of demo session"
+              >
+                <span className="user-avatar">
+                  {authUser.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span>{authUser.name} · Sign out</span>
+              </button>
+            ) : (
+              <button
+                className="btn-neutral"
+                onClick={() => setAuthOpen(true)}
+                title="Demo Login / Sign Up (no real auth)"
+              >
+                Login / Sign up
+              </button>
+            )}
           </div>
         </header>
 
@@ -469,6 +531,7 @@ export default function App() {
                 state={state}
                 selectedConsId={selectedConsId}
                 onSelectConsignment={setSelectedConsId}
+                onSwitchRegion={handleSwitchRegion}
               />
 
               <ConsignmentGauges
@@ -509,6 +572,7 @@ export default function App() {
               state={state}
               selectedConsId={selectedConsId}
               onSelectConsignment={setSelectedConsId}
+              onSwitchRegion={handleSwitchRegion}
             />
             <ConsignmentGauges
               consignments={state.consignments}
@@ -574,6 +638,12 @@ export default function App() {
           </span>
         </footer>
       </div>
+
+      <AuthModal
+        isOpen={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticate={handleAuthenticate}
+      />
     </div>
   );
 }
