@@ -92,20 +92,123 @@ body {
   gap: 16px;
 }
 
-@media (max-width: 980px) {
-  .sidebar {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 10px 14px;
-  }
+.drawer-backdrop,
+.mobile-header-left,
+.mobile-drawer-close {
+  display: none;
 }
 
 .sidebar-brand {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   padding: 4px 6px 14px 6px;
   border-bottom: 1px solid var(--border);
+}
+
+.sidebar-brand-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobile-drawer-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 700;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-menu-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mobile-menu-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--cyan);
+}
+
+.hamburger-lines {
+  width: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hamburger-lines span {
+  display: block;
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: #f8fafc;
+}
+
+.mobile-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+@media (max-width: 980px) {
+  .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(2px);
+    z-index: 1500;
+  }
+
+  .mobile-header-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .mobile-drawer-close {
+    display: inline-flex;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 265px;
+    max-width: 82vw;
+    z-index: 1510;
+    border-right: 1px solid var(--border-strong);
+    padding: 14px 12px;
+    overflow-y: auto;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.55);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
 }
 
 .brand-mark {
@@ -138,13 +241,6 @@ body {
   flex-direction: column;
   gap: 4px;
   margin-top: 10px;
-}
-
-@media (max-width: 980px) {
-  .nav-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
 }
 
 .nav-item {
@@ -1136,4 +1232,109 @@ table.data-table th {
   font-size: 12px;
   font-weight: 600;
   border-top: 1px solid var(--border);
+}
+
+/* --- Mobile & Tablet Responsive Views (<= 768px) --- */
+@media (max-width: 768px) {
+  .top-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .controls-row {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .controls-row button,
+  .controls-row select {
+    min-height: 36px;
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+
+  .kpi-strip {
+    padding: 10px 12px 0 12px;
+    gap: 8px;
+  }
+
+  .kpi-card {
+    padding: 8px 9px;
+    gap: 8px;
+  }
+
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+
+  .kpi-value {
+    font-size: 13.5px;
+  }
+
+  .main-grid,
+  .single-col-view {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .panel-head {
+    padding: 8px 11px;
+  }
+
+  .panel-body {
+    padding: 10px 11px;
+  }
+
+  .panel-head select,
+  .cons-selector-row select {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .leaflet-container {
+    height: 235px;
+  }
+
+  .single-col-view .leaflet-container {
+    height: 330px;
+  }
+
+  .stops-horizontal-strip {
+    gap: 10px;
+    padding: 8px 11px;
+  }
+
+  .gauge-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  table.data-table {
+    font-size: 12px;
+  }
+
+  table.data-table th,
+  table.data-table td {
+    padding: 6px 4px;
+  }
+
+  .footer {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 460px) {
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .map-layer-switch {
+    left: 44px;
+  }
+
+  .layer-btn {
+    padding: 4px 7px;
+    font-size: 11.5px;
+  }
 }

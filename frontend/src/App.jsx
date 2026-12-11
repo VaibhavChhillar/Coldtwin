@@ -87,9 +87,19 @@ export default function App() {
     }
   });
   const [authOpen, setAuthOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("overview"); // overview | map | decision | results
   const [presentation, setPresentation] = useState(false);
   const [selectedConsId, setSelectedConsId] = useState(null);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
 
   const [recommendations, setRecommendations] = useState([]);
   const [baselineTrajectories, setBaselineTrajectories] = useState({});
@@ -331,15 +341,33 @@ export default function App() {
 
   return (
     <div className={`app-shell ${presentation ? "presentation-mode" : ""}`}>
-      {/* Left Navigation Sidebar (Orbit Logistics inspired) */}
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <div
+          className="drawer-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Navigation Sidebar / Slide-over Drawer on Mobile */}
+      <aside className={`sidebar ${mobileNavOpen ? "open" : ""}`}>
         <div>
           <div className="sidebar-brand">
-            <BrandLogo size={36} />
-            <div>
-              <div className="brand-title">Below Eight</div>
-              <div className="brand-sub">ColdTwin Control</div>
+            <div className="sidebar-brand-main">
+              <BrandLogo size={36} />
+              <div>
+                <div className="brand-title">Below Eight</div>
+                <div className="brand-sub">ColdTwin Control</div>
+              </div>
             </div>
+            <button
+              type="button"
+              className="mobile-drawer-close"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+            >
+              ✕
+            </button>
           </div>
 
           <div className="sidebar-section-label">Navigation</div>
@@ -348,7 +376,10 @@ export default function App() {
               <button
                 key={item.id}
                 className={`nav-item ${activeNav === item.id ? "active" : ""}`}
-                onClick={() => setActiveNav(item.id)}
+                onClick={() => {
+                  setActiveNav(item.id);
+                  setMobileNavOpen(false);
+                }}
               >
                 <span>{item.icon}</span>
                 <span>{item.label}</span>
@@ -397,6 +428,25 @@ export default function App() {
       <div className="workspace-col">
         <header className="top-bar">
           <div className="header-title-group">
+            <div className="mobile-header-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                onClick={() => setMobileNavOpen((open) => !open)}
+                aria-label="Open navigation menu"
+                aria-expanded={mobileNavOpen}
+              >
+                <span className="hamburger-lines" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </button>
+              <div className="mobile-brand-pill">
+                <BrandLogo size={26} />
+                <span>Below Eight</span>
+              </div>
+            </div>
             <span className="header-title">Vaccine Cold-Chain Operations</span>
             <span
               className={`alert-chip ${
