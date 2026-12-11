@@ -64,11 +64,18 @@ function mergeHistory(prevHistory, payload) {
   return prevHistory || [];
 }
 
+const NAV_ITEMS = [
+  { id: "overview", label: "Overview", icon: "◈" },
+  { id: "map", label: "Corridor Map", icon: "⌖" },
+  { id: "decision", label: "Decision & Optimiser", icon: "⚡" },
+  { id: "results", label: "Results & Audit", icon: "▤" },
+];
+
 export default function App() {
   const [state, setState] = useState(null);
   const [history, setHistory] = useState([]);
   const [role, setRole] = useState("manager"); // Demo role switch (no real auth)
-  const [activeView, setActiveView] = useState("operations"); // operations | results
+  const [activeNav, setActiveNav] = useState("overview"); // overview | map | decision | results
   const [presentation, setPresentation] = useState(false);
   const [selectedConsId, setSelectedConsId] = useState(null);
 
@@ -180,7 +187,7 @@ export default function App() {
       setBaselineTrajectories({});
       setUnrecoverableNotice(null);
       setSelectedConsId(null);
-      setActiveView("operations");
+      setActiveNav("overview");
       applyServerState(await startDemo());
     });
 
@@ -226,7 +233,7 @@ export default function App() {
 
   if (!state) {
     return (
-      <div style={{ padding: 32, fontWeight: 600, fontSize: 15 }}>
+      <div style={{ padding: 32, fontWeight: 600, fontSize: 15, color: "#f1f5f9" }}>
         Connecting to Below Eight (ColdTwin) Control Tower... {errorMsg}
       </div>
     );
@@ -250,164 +257,259 @@ export default function App() {
     (state.consignments || [])[0] ||
     null;
 
+  const decisionNode = (
+    <DecisionCard
+      role={role}
+      state={state}
+      selectedConsId={selectedConsId}
+      onSelectConsignment={setSelectedConsId}
+      recommendations={recommendations}
+      baselineTrajectories={baselineTrajectories}
+      unrecoverableNotice={unrecoverableNotice}
+      selectedRecIndex={selectedRecIndex}
+      onSelectRecIndex={setSelectedRecIndex}
+      onRefreshRecommendations={refreshRecommendations}
+      onApprove={handleApprove}
+      onInjectScenario={handleInjectScenario}
+      onRunWhatIf={handleRunWhatIf}
+      whatIfResult={whatIfResult}
+      presentation={presentation}
+      busy={busy}
+    />
+  );
+
+  const agentNode = (
+    <AgentPanel
+      role={role}
+      agentOutput={agentOutput}
+      loading={agentLoading}
+      onExplain={() => handleExplain(selectedConsId)}
+    />
+  );
+
   return (
     <div className={`app-shell ${presentation ? "presentation-mode" : ""}`}>
-      <header className="top-bar">
-        <div className="brand-group">
-          <div className="brand-mark">2–8°</div>
-          <div>
-            <div className="brand-title">Below Eight · ColdTwin</div>
-            <div className="brand-sub">District vaccine logistics control tower</div>
+      {/* Left Navigation Sidebar (Orbit Logistics inspired) */}
+      <aside className="sidebar">
+        <div>
+          <div className="sidebar-brand">
+            <div className="brand-mark">2–8°</div>
+            <div>
+              <div className="brand-title">Below Eight</div>
+              <div className="brand-sub">ColdTwin Control</div>
+            </div>
           </div>
 
-          <span
-            className={`alert-chip ${
-              spoiledCons.length > 0 || redCons.length > 0
-                ? "chip-danger"
-                : amberCons.length > 0 || activeScens.length > 0
-                ? "chip-warn"
-                : "chip-ok"
-            }`}
-            title={
-              activeScens.length > 0
-                ? activeScens.map((s) => `${s.type} (${s.target})`).join(", ")
-                : "No active disruptions"
-            }
-          >
-            {spoiledCons.length > 0
-              ? `Spoiled: ${spoiledCons.map((c) => c.id).join(", ")}`
-              : redCons.length > 0
-              ? `Alert: ${redCons.length} red (${redCons.map((c) => c.id).join(", ")})`
-              : activeScens.length > 0
-              ? `Disruption active (${activeScens.length})`
-              : "All corridors nominal"}
-          </span>
+          <div className="sidebar-section-label">Navigation</div>
+          <nav className="nav-list">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-item ${activeNav === item.id ? "active" : ""}`}
+                onClick={() => setActiveNav(item.id)}
+              >
+                <span>{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
 
-          <span className="ws-chip">
-            {wsConnected ? "Live 1 Hz" : "Polling"} · Simulated
-          </span>
-        </div>
-
-        <div className="controls-row">
-          <div className="clock-box num">{formatShiftClock(state.sim_time_min)}</div>
-
-          <button className="btn-primary" disabled={busy} onClick={handleTogglePlay}>
-            {state.running ? "Pause" : "Play"}
-          </button>
-
-          <select
-            aria-label="Simulation speed"
-            value={state.speed_multiplier || 2}
-            onChange={handleSpeedChange}
-            className="btn-dark"
-          >
-            <option value={1}>1x</option>
-            <option value={2}>2x</option>
-            <option value={5}>5x</option>
-            <option value={10}>10x</option>
-          </select>
-
-          <button className="btn-success" disabled={busy} onClick={handleStartDemo}>
-            Start Demo
-          </button>
-          <button className="btn-amber" disabled={busy} onClick={handleDemoDisrupt}>
-            Trigger Disruption
-          </button>
-          <button className="btn-neutral" disabled={busy} onClick={handleReset}>
-            Reset
-          </button>
-
-          <div className="role-switch" title="View switch">
-            <button
-              className={`role-btn ${activeView === "operations" ? "active" : ""}`}
-              onClick={() => setActiveView("operations")}
-            >
-              Operations
-            </button>
-            <button
-              className={`role-btn ${activeView === "results" ? "active" : ""}`}
-              onClick={() => setActiveView("results")}
-            >
-              Results
-            </button>
-          </div>
-
+          <div className="sidebar-section-label">Demo Role Switch</div>
           <div
             className="role-switch"
+            style={{ width: "100%" }}
             title="Demo Role Switch (no real authentication)"
           >
             <button
               className={`role-btn ${role === "manager" ? "active" : ""}`}
+              style={{ flex: 1 }}
               onClick={() => setRole("manager")}
             >
-              Manager (Demo)
+              Manager
             </button>
             <button
               className={`role-btn ${role === "field" ? "active" : ""}`}
+              style={{ flex: 1 }}
               onClick={() => setRole("field")}
             >
-              Field (Read-only)
+              Field
             </button>
           </div>
+        </div>
 
+        <div className="sidebar-footer">
           <button
-            className={`btn-dark ${presentation ? "btn-pres-active" : ""}`}
+            className={`btn-neutral ${presentation ? "btn-primary" : ""}`}
             onClick={() => setPresentation((p) => !p)}
             title="Scale typography for projector presentation"
           >
-            {presentation ? "Projector: On" : "Projector: Off"}
+            {presentation ? "Projector text: On" : "Projector text: Off"}
           </button>
+          <div className="sim-badge">
+            Simulated sensor data · No real auth
+          </div>
         </div>
-      </header>
+      </aside>
 
-      {errorMsg && (
-        <div className="error-strip">Error: {errorMsg}</div>
-      )}
+      {/* Main Operations Workspace */}
+      <div className="workspace-col">
+        <header className="top-bar">
+          <div className="header-title-group">
+            <span className="header-title">Vaccine Cold-Chain Operations</span>
+            <span
+              className={`alert-chip ${
+                spoiledCons.length > 0 || redCons.length > 0
+                  ? "chip-danger"
+                  : amberCons.length > 0 || activeScens.length > 0
+                  ? "chip-warn"
+                  : "chip-ok"
+              }`}
+              title={
+                activeScens.length > 0
+                  ? activeScens.map((s) => `${s.type} (${s.target})`).join(", ")
+                  : "No active disruptions"
+              }
+            >
+              {spoiledCons.length > 0
+                ? `Spoiled: ${spoiledCons.map((c) => c.id).join(", ")}`
+                : redCons.length > 0
+                ? `Alert: ${redCons.length} red (${redCons.map((c) => c.id).join(", ")})`
+                : activeScens.length > 0
+                ? `Disruption active (${activeScens.length})`
+                : "All corridors nominal"}
+            </span>
+            <span className="ws-chip">
+              {wsConnected ? "Live 1 Hz" : "Polling"} · Simulated
+            </span>
+          </div>
 
-      {/* Slim Top KPI Strip */}
-      <section className="kpi-strip">
-        <div className="kpi-cell">
-          <div className="kpi-label">Delivery progress (live)</div>
-          <div className="kpi-value num">
-            {Number(m.delivered_doses ?? 0).toLocaleString()} of{" "}
-            {Number(totalDoses).toLocaleString()} doses delivered
+          <div className="controls-row">
+            <div className="clock-box num">{formatShiftClock(state.sim_time_min)}</div>
+            <button className="btn-primary" disabled={busy} onClick={handleTogglePlay}>
+              {state.running ? "Pause" : "Play"}
+            </button>
+            <select
+              aria-label="Simulation speed"
+              value={state.speed_multiplier || 2}
+              onChange={handleSpeedChange}
+            >
+              <option value={1}>1x</option>
+              <option value={2}>2x</option>
+              <option value={5}>5x</option>
+              <option value={10}>10x</option>
+            </select>
+            <button className="btn-success" disabled={busy} onClick={handleStartDemo}>
+              Start Demo
+            </button>
+            <button className="btn-amber" disabled={busy} onClick={handleDemoDisrupt}>
+              Trigger Disruption
+            </button>
+            <button className="btn-neutral" disabled={busy} onClick={handleReset}>
+              Reset
+            </button>
           </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-label">Preserved (delivered + hub)</div>
-          <div className="kpi-value num">
-            {Number(m.preserved_doses ?? 0).toLocaleString()} doses
-          </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-label">Spoilage events</div>
-          <div
-            className="kpi-value num"
-            style={{
-              color: (m.spoilage_events || 0) > 0 ? "#b91c1c" : "#15803d",
-            }}
-          >
-            {m.spoilage_events ?? 0} ({Number(m.spoiled_doses ?? 0).toLocaleString()} doses)
-          </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-label">Shift delay · Fleet CO₂</div>
-          <div className="kpi-value num">
-            {Number(m.total_delay_min ?? 0).toFixed(1)} min ·{" "}
-            {Number(m.total_co2_kg ?? 0).toFixed(1)} kg
-          </div>
-        </div>
-      </section>
+        </header>
 
-      {activeView === "operations" ? (
-        <main className="main-grid">
-          <div className="col-stack">
+        {errorMsg && <div className="error-strip">Error: {errorMsg}</div>}
+
+        {/* Top KPI Icon Cards (Orbit Logistics style) */}
+        <section className="kpi-strip">
+          <div className="kpi-card">
+            <div className="kpi-icon icon-green">✓</div>
+            <div className="kpi-meta">
+              <div className="kpi-label">Delivery progress (live)</div>
+              <div className="kpi-value num">
+                {Number(m.delivered_doses ?? 0).toLocaleString()} of{" "}
+                {Number(totalDoses).toLocaleString()} doses delivered
+              </div>
+            </div>
+          </div>
+
+          <div className="kpi-card">
+            <div className="kpi-icon icon-blue">❄</div>
+            <div className="kpi-meta">
+              <div className="kpi-label">Preserved (delivered + hub)</div>
+              <div className="kpi-value num">
+                {Number(m.preserved_doses ?? 0).toLocaleString()} doses
+              </div>
+            </div>
+          </div>
+
+          <div className="kpi-card">
+            <div className="kpi-icon icon-amber">⏱</div>
+            <div className="kpi-meta">
+              <div className="kpi-label">Shift delay · Fleet CO₂</div>
+              <div className="kpi-value num">
+                {Number(m.total_delay_min ?? 0).toFixed(1)}m ·{" "}
+                {Number(m.total_co2_kg ?? 0).toFixed(1)} kg
+              </div>
+            </div>
+          </div>
+
+          <div className="kpi-card">
+            <div className="kpi-icon icon-red">!</div>
+            <div className="kpi-meta">
+              <div className="kpi-label">Spoilage events</div>
+              <div
+                className="kpi-value num"
+                style={{
+                  color: (m.spoilage_events || 0) > 0 ? "#f87171" : "#4ade80",
+                }}
+              >
+                {m.spoilage_events ?? 0} ({Number(m.spoiled_doses ?? 0).toLocaleString()} doses)
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {activeNav === "overview" && (
+          <main className="main-grid">
+            <div className="col-stack">
+              <DistrictMap
+                state={state}
+                selectedConsId={selectedConsId}
+                onSelectConsignment={setSelectedConsId}
+              />
+
+              <ConsignmentGauges
+                consignments={state.consignments}
+                vehicles={state.vehicles}
+                simTimeMin={state.sim_time_min}
+                selectedConsId={selectedConsId}
+                onSelectConsignment={setSelectedConsId}
+              />
+
+              <LiveHistoryChart
+                consignment={chartCons}
+                history={history}
+                disruptionMarkers={state.disruption_markers}
+                presentation={presentation}
+              />
+            </div>
+
+            <div className="col-stack">
+              {role === "field" ? (
+                <>
+                  {agentNode}
+                  {decisionNode}
+                </>
+              ) : (
+                <>
+                  {decisionNode}
+                  {agentNode}
+                </>
+              )}
+            </div>
+          </main>
+        )}
+
+        {activeNav === "map" && (
+          <main className="single-col-view">
             <DistrictMap
               state={state}
               selectedConsId={selectedConsId}
               onSelectConsignment={setSelectedConsId}
             />
-
             <ConsignmentGauges
               consignments={state.consignments}
               vehicles={state.vehicles}
@@ -415,119 +517,63 @@ export default function App() {
               selectedConsId={selectedConsId}
               onSelectConsignment={setSelectedConsId}
             />
+          </main>
+        )}
 
-            <LiveHistoryChart
-              consignment={chartCons}
-              history={history}
-              disruptionMarkers={state.disruption_markers}
-              presentation={presentation}
-            />
-          </div>
+        {activeNav === "decision" && (
+          <main className="single-col-view">
+            {decisionNode}
+            {agentNode}
+          </main>
+        )}
 
-          <div className="col-stack">
-            {role === "field" ? (
-              <>
-                <AgentPanel
-                  role={role}
-                  agentOutput={agentOutput}
-                  loading={agentLoading}
-                  onExplain={() => handleExplain(selectedConsId)}
-                />
-                <DecisionCard
-                  role={role}
-                  state={state}
-                  selectedConsId={selectedConsId}
-                  onSelectConsignment={setSelectedConsId}
-                  recommendations={recommendations}
-                  baselineTrajectories={baselineTrajectories}
-                  unrecoverableNotice={unrecoverableNotice}
-                  selectedRecIndex={selectedRecIndex}
-                  onSelectRecIndex={setSelectedRecIndex}
-                  onRefreshRecommendations={refreshRecommendations}
-                  onApprove={handleApprove}
-                  onInjectScenario={handleInjectScenario}
-                  onRunWhatIf={handleRunWhatIf}
-                  whatIfResult={whatIfResult}
+        {activeNav === "results" && (
+          <main className="single-col-view">
+            <div className="panel">
+              <div className="panel-head">
+                <h2 className="panel-title">
+                  Benchmark Evaluation (Baseline vs Reactive vs Twin)
+                </h2>
+                <span className="panel-meta">Source: results/results.json</span>
+              </div>
+              <div className="panel-body">
+                <EvaluationChart
+                  evaluationHeadline={evalHead}
                   presentation={presentation}
-                  busy={busy}
                 />
-              </>
-            ) : (
-              <>
-                <DecisionCard
-                  role={role}
-                  state={state}
-                  selectedConsId={selectedConsId}
-                  onSelectConsignment={setSelectedConsId}
-                  recommendations={recommendations}
-                  baselineTrajectories={baselineTrajectories}
-                  unrecoverableNotice={unrecoverableNotice}
-                  selectedRecIndex={selectedRecIndex}
-                  onSelectRecIndex={setSelectedRecIndex}
-                  onRefreshRecommendations={refreshRecommendations}
-                  onApprove={handleApprove}
-                  onInjectScenario={handleInjectScenario}
-                  onRunWhatIf={handleRunWhatIf}
-                  whatIfResult={whatIfResult}
-                  presentation={presentation}
-                  busy={busy}
-                />
-                <AgentPanel
-                  role={role}
-                  agentOutput={agentOutput}
-                  loading={agentLoading}
-                  onExplain={() => handleExplain(selectedConsId)}
-                />
-              </>
-            )}
-          </div>
-        </main>
-      ) : (
-        <main className="results-view">
-          <div className="panel">
-            <div className="panel-head">
-              <h2 className="panel-title">
-                Benchmark Evaluation (Baseline vs Reactive vs Twin)
-              </h2>
-              <span className="panel-meta">Source: results/results.json</span>
+              </div>
             </div>
-            <div className="panel-body">
-              <EvaluationChart
-                evaluationHeadline={evalHead}
-                presentation={presentation}
-              />
-            </div>
-          </div>
 
-          <div className="panel">
-            <div className="panel-head">
-              <h2 className="panel-title">Dispatch Event Log</h2>
-              <span className="panel-meta">{recentEvents.length} recent events</span>
-            </div>
-            <div className="panel-body event-ticker">
-              {recentEvents.length === 0 ? (
-                <div style={{ color: "#64748b" }}>
-                  No dispatch events logged yet for this shift.
-                </div>
-              ) : (
-                recentEvents.map((ev, i) => (
-                  <div key={`${ev.time_min}-${ev.type}-${i}`} className="event-row">
-                    <span className="event-time">T+{Number(ev.time_min).toFixed(0)}m</span>
-                    <span>{formatEventLine(ev)}</span>
+            <div className="panel">
+              <div className="panel-head">
+                <h2 className="panel-title">Dispatch Event Log</h2>
+                <span className="panel-meta">{recentEvents.length} recent events</span>
+              </div>
+              <div className="panel-body event-ticker">
+                {recentEvents.length === 0 ? (
+                  <div style={{ color: "#94a3b8" }}>
+                    No dispatch events logged yet for this shift.
                   </div>
-                ))
-              )}
+                ) : (
+                  recentEvents.map((ev, i) => (
+                    <div key={`${ev.time_min}-${ev.type}-${i}`} className="event-row">
+                      <span className="event-time">T+{Number(ev.time_min).toFixed(0)}m</span>
+                      <span>{formatEventLine(ev)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
-          </div>
-        </main>
-      )}
+          </main>
+        )}
 
-      <footer className="footer">
-        <span>Prototype uses simulated sensor data.</span>
-        <span>
-          Demo Role Switch (no real authentication) · Schematic corridors &amp; illustrative coordinates
-        </span>
-      </footer>
+        <footer className="footer">
+          <span>Prototype uses simulated sensor data.</span>
+          <span>
+            Demo Role Switch (no real authentication) · Schematic corridors &amp; illustrative coordinates
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }

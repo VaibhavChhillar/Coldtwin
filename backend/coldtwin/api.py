@@ -162,8 +162,8 @@ def post_demo_reset() -> dict[str, Any]:
 @app.post("/agent/explain")
 async def post_agent_explain(req: AgentExplainRequest | None = None) -> dict[str, Any]:
     """Return plain-language twin explanation and field message (non-blocking)."""
-    state = runtime.get_network_state()
-    recs = runtime.get_recommendations()
+    state = runtime.get_network_state(include_full_history=False)
+    recs = runtime.get_recommendations(include_trajectories=False)
     cons_id = req.consignment_id if req is not None else None
     return await run_in_threadpool(explain_and_draft, state, recs, cons_id)
 

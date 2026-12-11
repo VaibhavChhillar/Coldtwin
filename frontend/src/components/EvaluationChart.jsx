@@ -17,10 +17,15 @@ function MetricErrorBarChart({ title, unit, data, fill, fontSize }) {
       <div style={{ width: "100%", height: 195 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
-            <XAxis dataKey="policy" tick={{ fontSize, fill: "#1e293b", fontWeight: 700 }} />
-            <YAxis domain={[0, "auto"]} tick={{ fontSize, fill: "#1e293b" }} width={46} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+            <XAxis dataKey="policy" tick={{ fontSize, fill: "#e2e8f0", fontWeight: 700 }} />
+            <YAxis domain={[0, "auto"]} tick={{ fontSize, fill: "#cbd5e1" }} width={46} />
             <Tooltip
+              contentStyle={{
+                backgroundColor: "#101829",
+                borderColor: "#334873",
+                color: "#f8fafc",
+              }}
               formatter={(value, _name, props) => {
                 const sd = props?.payload?.sd;
                 return [
@@ -29,8 +34,8 @@ function MetricErrorBarChart({ title, unit, data, fill, fontSize }) {
                 ];
               }}
             />
-            <Bar dataKey="mean" fill={fill} radius={[4, 4, 0, 0]} isAnimationActive={false}>
-              <ErrorBar dataKey="spread" width={6} strokeWidth={2.5} stroke="#0f172a" />
+            <Bar dataKey="mean" fill={fill} radius={[5, 5, 0, 0]} isAnimationActive={false}>
+              <ErrorBar dataKey="spread" width={6} strokeWidth={2.5} stroke="#f8fafc" />
             </Bar>
           </BarChart>
         </ResponsiveContainer>
@@ -121,11 +126,15 @@ export default function EvaluationChart({ evaluationHeadline, presentation }) {
         </span>
         <span>
           Spoilage reduction vs Baseline:{" "}
-          <strong>{evaluationHeadline.spoilage_reduction_pct}%</strong>
+          <strong style={{ color: "#4ade80" }}>
+            {evaluationHeadline.spoilage_reduction_pct}%
+          </strong>
         </span>
         <span>
           Doses preserved gain:{" "}
-          <strong>+{evaluationHeadline.doses_preserved_gain}</strong>
+          <strong style={{ color: "#4ade80" }}>
+            +{evaluationHeadline.doses_preserved_gain}
+          </strong>
         </span>
       </div>
 
@@ -134,28 +143,28 @@ export default function EvaluationChart({ evaluationHeadline, presentation }) {
           title="Spoilage events / run (mean ± SD)"
           unit="events"
           data={spoilageData}
-          fill="#0369a1"
+          fill="#3b82f6"
           fontSize={fontSize}
         />
         <MetricErrorBarChart
           title="Shift delay (min, mean ± SD)"
           unit="min"
           data={delayData}
-          fill="#475569"
+          fill="#38bdf8"
           fontSize={fontSize}
         />
         <MetricErrorBarChart
           title="CO₂ / delivered dose (g, mean ± SD)"
           unit="g"
           data={co2GramsData}
-          fill="#0f766e"
+          fill="#22c55e"
           fontSize={fontSize}
         />
         <MetricErrorBarChart
           title="Held-out time-to-excursion MAE (min)"
           unit="min"
           data={maeData}
-          fill="#1d4ed8"
+          fill="#a855f7"
           fontSize={fontSize}
         />
       </div>

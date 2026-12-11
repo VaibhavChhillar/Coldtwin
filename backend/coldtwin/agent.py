@@ -223,14 +223,19 @@ def explain_and_draft(
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     model_name = os.getenv("CLAUDE_MODEL", "").strip() or DEFAULT_CLAUDE_MODEL
 
-    if client is None and not api_key:
+    if client is None and (
+        not api_key
+        or api_key.lower() in {"none", "null", "unset", "not-set", "placeholder"}
+    ):
         return build_templated_response(ctx)
 
     try:
         if client is None:
             import anthropic
 
-            client = anthropic.Anthropic(api_key=api_key, timeout=8.0)
+            client = anthropic.Anthropic(
+                api_key=api_key, timeout=5.0, max_retries=0
+            )
 
         response = client.messages.create(
             model=model_name,
